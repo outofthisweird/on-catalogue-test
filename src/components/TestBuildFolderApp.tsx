@@ -7,8 +7,13 @@ import {
   type MotionValue,
   type PanInfo,
 } from 'framer-motion';
-import type { LookbookPhoto, TestBuildFolder } from '../data/testBuildFolders';
+import type { CutoutPhoto, LookbookPhoto, TestBuildFolder } from '../data/testBuildFolders';
 import { PinchZoomPreview, type PreviewSession } from './PinchZoomPreview';
+import {
+  CutoutLightbox,
+  type CutoutLightboxSession,
+  type RectBox,
+} from './CutoutLightbox';
 import { tactileAudio } from '../utils/tactileAudio';
 
 interface TestBuildFolderAppProps {
@@ -28,7 +33,9 @@ interface FlyingCardState {
   backDepth: number;
 }
 
-const SHEET_ASPECT = 1440 / 1024;
+const SHEET_DESIGN_W = 1440;
+const SHEET_DESIGN_H = 1024;
+const SHEET_ASPECT = SHEET_DESIGN_W / SHEET_DESIGN_H;
 const STACK_PEEK_PX = 3.5;
 const STACK_SCALE_STEP = 0.012;
 
@@ -147,24 +154,30 @@ const ActiveTopSheet: React.FC<{
   sheetWidth: number;
   sheetHeight: number;
   canDrag: boolean;
+  canClickCutouts: boolean;
   isLiftedInPreview: boolean;
   sheetRef: React.RefObject<HTMLDivElement | null>;
   sharedDragAbs: MotionValue<number>;
   onDragPeekDir: (dir: -1 | 0 | 1) => void;
   onSwipeCommit: (step: 1 | -1, sweepDir: -1 | 1, startX: number, startRotate: number) => void;
+  onCutoutClick: (cutout: CutoutPhoto, originRect: RectBox) => void;
 }> = ({
   photo,
   sheetWidth,
   sheetHeight,
   canDrag,
+  canClickCutouts,
   isLiftedInPreview,
   sheetRef,
   sharedDragAbs,
   onDragPeekDir,
   onSwipeCommit,
+  onCutoutClick,
 }) => {
   const localDragX = useMotionValue(0);
   const localRotate = useTransform(localDragX, [-320, 0, 320], [-2.6, 0, 2.6]);
+  const wasDraggedRef = useRef(false);
+  const pointerDownRef = useRef<{ id: string; x: number; y: number } | null>(null);
 
   useEffect(() => {
     const unsubscribe = localDragX.on('change', (val) => {
@@ -184,8 +197,15 @@ const ActiveTopSheet: React.FC<{
     }
   }, [canDrag, localDragX, sharedDragAbs]);
 
+  const handleDragStart = () => {
+    wasDraggedRef.current = true;
+  };
+
   const handleDrag = (_: MouseEvent | TouchEvent | PointerEvent, info: PanInfo) => {
     if (!canDrag) return;
+    if (Math.abs(info.offset.x) > 4) {
+      wasDraggedRef.current = true;
+    }
     if (info.offset.x < -8) {
       onDragPeekDir(-1);
     } else if (info.offset.x > 8) {
@@ -213,6 +233,10 @@ const ActiveTopSheet: React.FC<{
     } else {
       onDragPeekDir(0);
     }
+
+    window.setTimeout(() => {
+      wasDraggedRef.current = false;
+    }, 100);
   };
 
   return (
@@ -244,6 +268,7 @@ const ActiveTopSheet: React.FC<{
       drag={canDrag ? 'x' : false}
       dragConstraints={{ left: 0, right: 0 }}
       dragElastic={0.62}
+      onDragStart={handleDragStart}
       onDrag={handleDrag}
       onDragEnd={handleDragEnd}
       className="absolute bg-white overflow-hidden sheet-elevation cursor-grab active:cursor-grabbing"
@@ -254,6 +279,51 @@ const ActiveTopSheet: React.FC<{
         draggable={false}
         className="w-full h-full object-contain block pointer-events-none select-none"
       />
+
+      {/* Interactive rectangular cutout photo hotspots (excludes transparent 누끼 shots) */}
+      {photo.cutouts?.map((cutout) => (
+        <button
+          key={cutout.id}
+          type="button"
+          tabIndex={canClickCutouts ? 0 : -1}
+          aria-label={cutout.label ? `확대 보기: ${cutout.label}` : '사진 확대 보기'}
+          onPointerDown={(e) => {
+            if (e.pointerType === 'mouse' && e.button !== 0) return;
+            wasDraggedRef.current = false;
+            pointerDownRef.current = {
+              id: cutout.id,
+              x: e.clientX,
+              y: e.clientY,
+            };
+          }}
+          onClick={(e) => {
+            const down = pointerDownRef.current;
+            pointerDownRef.current = null;
+            if (!canClickCutouts || wasDraggedRef.current) return;
+            if (Math.abs(localDragX.get()) > 4) return;
+            if (down && down.id === cutout.id) {
+              const moved = Math.hypot(e.clientX - down.x, e.clientY - down.y);
+              if (moved > 7) return;
+            }
+            e.stopPropagation();
+            const rect = e.currentTarget.getBoundingClientRect();
+            onCutoutClick(cutout, {
+              left: rect.left,
+              top: rect.top,
+              width: rect.width,
+              height: rect.height,
+            });
+          }}
+          style={{
+            left: `${(cutout.x / SHEET_DESIGN_W) * 100}%`,
+            top: `${(cutout.y / SHEET_DESIGN_H) * 100}%`,
+            width: `${(cutout.width / SHEET_DESIGN_W) * 100}%`,
+            height: `${(cutout.height / SHEET_DESIGN_H) * 100}%`,
+            pointerEvents: canClickCutouts ? 'auto' : 'none',
+          }}
+          className="absolute p-0 m-0 border-0 bg-transparent outline-none cursor-zoom-in transition-[background-color,box-shadow] duration-200 hover:bg-black/[0.035] hover:shadow-[inset_0_0_0_1px_rgba(0,0,0,0.16)] focus-visible:shadow-[inset_0_0_0_2px_rgba(0,0,0,0.55)]"
+        />
+      ))}
     </motion.div>
   );
 };
@@ -274,6 +344,8 @@ export const TestBuildFolderApp: React.FC<TestBuildFolderAppProps> = ({ folders 
 
   // Top-layer pinch-to-zoom preview session
   const [previewSession, setPreviewSession] = useState<PreviewSession | null>(null);
+  // Single-click rectangular cutout centered lightbox session
+  const [cutoutSession, setCutoutSession] = useState<CutoutLightboxSession | null>(null);
 
   const stageRef = useRef<HTMLDivElement>(null);
   const deckSlotRef = useRef<HTMLDivElement>(null);
@@ -297,7 +369,8 @@ export const TestBuildFolderApp: React.FC<TestBuildFolderAppProps> = ({ folders 
   const sharedDragAbs = useMotionValue(0);
   const nextScaleFromDrag = useTransform(sharedDragAbs, [0, 240], [1 - STACK_SCALE_STEP, 1]);
 
-  // Preload all edited lookbook spreads for instant zero-flash flipping & zoom
+  // Preload all edited lookbook spreads for instant zero-flash flipping & zoom,
+  // then quietly warm high-res rectangular cutout photos in the background
   useEffect(() => {
     folders.forEach((folder) => {
       folder.photos.forEach((photo) => {
@@ -308,6 +381,19 @@ export const TestBuildFolderApp: React.FC<TestBuildFolderAppProps> = ({ folders 
         }
       });
     });
+
+    const timer = window.setTimeout(() => {
+      folders.forEach((folder) => {
+        folder.photos.forEach((photo) => {
+          photo.cutouts?.forEach((cutout) => {
+            const img = new Image();
+            img.src = cutout.src;
+          });
+        });
+      });
+    }, 450);
+
+    return () => window.clearTimeout(timer);
   }, [folders]);
 
   // Track stage size for exact 1:1 SVG folder geometry and sheet framing
@@ -414,7 +500,7 @@ export const TestBuildFolderApp: React.FC<TestBuildFolderAppProps> = ({ folders 
   // Flip top photo to the very back of the folder's image stack (both left & right)
   const flipPhoto = useCallback(
     (step: 1 | -1, sweepDir: -1 | 1, startX = 0, startRotate = 0) => {
-      if (mode !== 'open' || previewSession) return;
+      if (mode !== 'open' || previewSession || cutoutSession) return;
       const total = activePhotos.length;
       if (total <= 1) return;
 
@@ -444,6 +530,7 @@ export const TestBuildFolderApp: React.FC<TestBuildFolderAppProps> = ({ folders 
       activeFolder.id,
       activePhotos,
       currentPhotoIndex,
+      cutoutSession,
       mode,
       previewSession,
       sheetRectDims.width,
@@ -458,7 +545,7 @@ export const TestBuildFolderApp: React.FC<TestBuildFolderAppProps> = ({ folders 
   // Seamless 2-beat physical folder opening (preserves existing FolderStackApp structure)
   const selectAndOpenFolder = useCallback(
     (idx: number) => {
-      if (previewSession) return;
+      if (previewSession || cutoutSession) return;
       clearOpenTimer();
       setFlyingCards([]);
       setDragPeekDir(0);
@@ -499,7 +586,7 @@ export const TestBuildFolderApp: React.FC<TestBuildFolderAppProps> = ({ folders 
         wasPeekingSame ? 40 : 320
       );
     },
-    [clearOpenTimer, mode, previewSession, selectedFolderIdx]
+    [clearOpenTimer, cutoutSession, mode, previewSession, selectedFolderIdx]
   );
 
   const peekFolder = useCallback(
@@ -517,7 +604,7 @@ export const TestBuildFolderApp: React.FC<TestBuildFolderAppProps> = ({ folders 
   // Keyboard navigation
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
-      if (previewSession) return;
+      if (previewSession || cutoutSession) return;
 
       if (e.key === 'Escape') {
         if (mode === 'open') {
@@ -564,6 +651,7 @@ export const TestBuildFolderApp: React.FC<TestBuildFolderAppProps> = ({ folders 
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [
     clearOpenTimer,
+    cutoutSession,
     flipPhoto,
     folders.length,
     mode,
@@ -575,8 +663,8 @@ export const TestBuildFolderApp: React.FC<TestBuildFolderAppProps> = ({ folders 
 
   // Horizontal scroll to flip photos in open folder (with macOS trackpad inertia filtering)
   const handleWheel = (e: React.WheelEvent) => {
-    // Ignore trackpad pinch-zoom (handled by PinchZoomPreview) and ignore while preview is lifted
-    if (e.ctrlKey || previewSession) return;
+    // Ignore trackpad pinch-zoom (handled by PinchZoomPreview) and ignore while preview or cutout lightbox is open
+    if (e.ctrlKey || previewSession || cutoutSession) return;
 
     const now = Date.now();
     const ws = wheelStateRef.current;
@@ -645,10 +733,62 @@ export const TestBuildFolderApp: React.FC<TestBuildFolderAppProps> = ({ folders 
     }
   };
 
+  // Ensure cutout lightbox closes cleanly if folder closes or spread switches
+  useEffect(() => {
+    if (mode !== 'open' && cutoutSession) {
+      setCutoutSession(null);
+    }
+  }, [mode, cutoutSession]);
+
+  // Compute exact live screen rect of any cutout on the active spread (for FLIP open/close)
+  const getCutoutOriginRect = useCallback(
+    (cutoutId: string): RectBox | null => {
+      const slotEl = deckSlotRef.current ?? activeSheetRef.current;
+      const cutout = currentPhoto?.cutouts?.find((c) => c.id === cutoutId);
+      if (!slotEl || !cutout) return null;
+      const sheetRect = slotEl.getBoundingClientRect();
+      if (sheetRect.width <= 0 || sheetRect.height <= 0) return null;
+      return {
+        left: sheetRect.left + (cutout.x / SHEET_DESIGN_W) * sheetRect.width,
+        top: sheetRect.top + (cutout.y / SHEET_DESIGN_H) * sheetRect.height,
+        width: (cutout.width / SHEET_DESIGN_W) * sheetRect.width,
+        height: (cutout.height / SHEET_DESIGN_H) * sheetRect.height,
+      };
+    },
+    [currentPhoto]
+  );
+
+  const handleCutoutClick = useCallback(
+    (cutout: CutoutPhoto, originRect: RectBox) => {
+      if (mode !== 'open' || previewSession || !currentPhoto) return;
+      tactileAudio.playPhotoInspect(true);
+      setCutoutSession({
+        photoId: currentPhoto.id,
+        cutout,
+        originRect,
+      });
+    },
+    [currentPhoto, mode, previewSession]
+  );
+
+  const handleSelectSiblingCutout = useCallback(
+    (cutout: CutoutPhoto) => {
+      if (!currentPhoto) return;
+      const originRect = getCutoutOriginRect(cutout.id) ?? cutoutSession?.originRect;
+      if (!originRect) return;
+      setCutoutSession({
+        photoId: currentPhoto.id,
+        cutout,
+        originRect,
+      });
+    },
+    [currentPhoto, cutoutSession?.originRect, getCutoutOriginRect]
+  );
+
   // Provide exact stationary home bounding rect for the active sheet to PinchZoomPreview
   const getActivePreviewTarget = useCallback((): PreviewSession | null => {
     const slotEl = deckSlotRef.current ?? activeSheetRef.current;
-    if (mode !== 'open' || !slotEl || !currentPhoto) return null;
+    if (mode !== 'open' || cutoutSession || !slotEl || !currentPhoto) return null;
     const rect = slotEl.getBoundingClientRect();
     if (rect.width <= 0 || rect.height <= 0) return null;
     return {
@@ -661,7 +801,7 @@ export const TestBuildFolderApp: React.FC<TestBuildFolderAppProps> = ({ folders 
         height: rect.height,
       },
     };
-  }, [mode, currentPhoto]);
+  }, [mode, cutoutSession, currentPhoto]);
 
   // Folder vertical positioning: keeps earlier SVG tab labels 100% unobstructed when a front folder opens
   const getFolderTargetY = (idx: number): number => {
@@ -895,7 +1035,10 @@ export const TestBuildFolderApp: React.FC<TestBuildFolderAppProps> = ({ folders 
                           photo={currentPhoto}
                           sheetWidth={sheetRectDims.width}
                           sheetHeight={sheetRectDims.height}
-                          canDrag={isFlapOpen && !previewSession && !isMultiTouch}
+                          canDrag={isFlapOpen && !previewSession && !cutoutSession && !isMultiTouch}
+                          canClickCutouts={
+                            isFlapOpen && !previewSession && !cutoutSession && !isMultiTouch
+                          }
                           isLiftedInPreview={
                             previewSession !== null && previewSession.photoId === currentPhoto.id
                           }
@@ -903,6 +1046,7 @@ export const TestBuildFolderApp: React.FC<TestBuildFolderAppProps> = ({ folders 
                           sharedDragAbs={sharedDragAbs}
                           onDragPeekDir={setDragPeekDir}
                           onSwipeCommit={flipPhoto}
+                          onCutoutClick={handleCutoutClick}
                         />
                       )}
                     </div>
@@ -942,10 +1086,19 @@ export const TestBuildFolderApp: React.FC<TestBuildFolderAppProps> = ({ folders 
 
       {/* Zero-chrome pinch-to-zoom top-layer preview */}
       <PinchZoomPreview
-        enabled={mode === 'open'}
+        enabled={mode === 'open' && !cutoutSession}
         getActiveTarget={getActivePreviewTarget}
         session={previewSession}
         onSessionChange={setPreviewSession}
+      />
+
+      {/* Centered rectangular cutout photo zoom lightbox (outer margin shows spread & folder peeking through) */}
+      <CutoutLightbox
+        session={cutoutSession}
+        siblings={currentPhoto?.cutouts ?? []}
+        getOriginRect={getCutoutOriginRect}
+        onSelectCutout={handleSelectSiblingCutout}
+        onClose={() => setCutoutSession(null)}
       />
     </div>
   );

@@ -1,6 +1,19 @@
+export interface CutoutPhoto {
+  id: string;
+  src: string;
+  /** Visible bounding box inside the 1440x1024 Figma spread frame */
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+  /** Optional accessible label */
+  label?: string;
+}
+
 export interface LookbookPhoto {
   id: string;
   src: string;
+  cutouts?: CutoutPhoto[];
 }
 
 export interface TestBuildFolder {
@@ -33,10 +46,147 @@ export const TEST_BUILD_FOLDERS: TestBuildFolder[] = [
       'M12.3304 4.87H18.3154L30.6904 37H24.6604L21.6454 28.495H8.82043L5.80543 37H0.00042969L12.3304 4.87ZM15.3454 10.405H15.2104L10.3504 24.22H20.1604L15.3454 10.405ZM33.7501 4.87H39.3751V32.14H55.7101V37H33.7501V4.87ZM59.5899 4.87H65.2149V32.14H81.5499V37H59.5899V4.87ZM97.9542 4.87H111.499C120.004 4.87 125.449 10.9 125.449 20.935C125.449 31.15 120.004 37 111.409 37H97.9542V4.87ZM103.579 32.41H109.339C116.584 32.41 119.824 28.855 119.824 20.935C119.824 14.41 117.709 9.46 109.384 9.46H103.579V32.41ZM139.025 4.87H145.01L157.385 37H151.355L148.34 28.495H135.515L132.5 37H126.695L139.025 4.87ZM142.04 10.405H141.905L137.045 24.22H146.855L142.04 10.405ZM153.415 4.87H159.94L168.445 19.27L176.815 4.87H183.115L171.1 24.4V37H165.475V24.4L153.415 4.87Z',
     photos: [
       { id: 'ad-cover', src: assetUrl('assets/all-day/AD.png') },
-      { id: 'ad-17', src: assetUrl('assets/all-day/AD17.M.png') },
-      { id: 'ad-18', src: assetUrl('assets/all-day/AD18.W.png') },
-      { id: 'ad-19', src: assetUrl('assets/all-day/AD19.M.png') },
-      { id: 'ad-20', src: assetUrl('assets/all-day/AD20.W.png') },
+      {
+        id: 'ad-17',
+        src: assetUrl('assets/all-day/AD17.M.png'),
+        cutouts: [
+          {
+            id: 'ad17-bag',
+            src: assetUrl('assets/cutouts/ad17-bag.jpg'),
+            x: 567,
+            y: 59,
+            width: 272,
+            height: 364,
+            label: 'Club Collective FZ Hoodie (Brook) — detail',
+          },
+          {
+            id: 'ad17-hood',
+            src: assetUrl('assets/cutouts/ad17-hood.jpg'),
+            x: 295,
+            y: 59,
+            width: 272,
+            height: 364,
+            label: 'Club Collective FZ Hoodie (Brook) — hood',
+          },
+          {
+            id: 'ad17-shoes-hang',
+            src: assetUrl('assets/cutouts/ad17-shoes-hang.jpg'),
+            x: 28,
+            y: 337,
+            width: 321,
+            height: 171,
+            label: 'Focus Tech Sweatpants & Cloudmuse',
+          },
+          {
+            id: 'ad17-cloudmuse',
+            src: assetUrl('assets/cutouts/ad17-cloudmuse.jpg'),
+            x: 0,
+            y: 527,
+            width: 272,
+            height: 361,
+            label: 'Cloudmuse (Midnight | Indigo)',
+          },
+        ],
+      },
+      {
+        id: 'ad-18',
+        src: assetUrl('assets/all-day/AD18.W.png'),
+        cutouts: [
+          {
+            id: 'ad18-editorial',
+            src: assetUrl('assets/cutouts/ad18-editorial.jpg'),
+            x: 364,
+            y: 147,
+            width: 672,
+            height: 451,
+            label: 'Club Collective 1/4 Zip (Mallow)',
+          },
+          {
+            id: 'ad18-cloudmuse',
+            src: assetUrl('assets/cutouts/ad18-cloudmuse.jpg'),
+            x: 1057,
+            y: 0,
+            width: 330,
+            height: 439,
+            label: 'Cloudmuse (White | Dew)',
+          },
+          {
+            id: 'ad18-portrait',
+            src: assetUrl('assets/cutouts/ad18-portrait.jpg'),
+            x: 0,
+            y: 525,
+            width: 290,
+            height: 499,
+            label: 'Studio Jacket (Black)',
+          },
+          {
+            id: 'ad18-wide',
+            src: assetUrl('assets/cutouts/ad18-wide.jpg'),
+            x: 311,
+            y: 616,
+            width: 192,
+            height: 129,
+            label: 'ALL DAY 18.W full editorial',
+          },
+        ],
+      },
+      {
+        id: 'ad-19',
+        src: assetUrl('assets/all-day/AD19.M.png'),
+        cutouts: [
+          {
+            id: 'ad19-layering',
+            src: assetUrl('assets/cutouts/ad19-layering.jpg'),
+            x: 1061,
+            y: 38,
+            width: 379,
+            height: 284,
+            label: 'Club Collective-T (Brook) layering',
+          },
+          {
+            id: 'ad19-sneaker',
+            src: assetUrl('assets/cutouts/ad19-sneaker.jpg'),
+            x: 658,
+            y: 104,
+            width: 390,
+            height: 218,
+            label: 'THE ROGER Clubhouse Pro 2 (Wash | Brook)',
+          },
+        ],
+      },
+      {
+        id: 'ad-20',
+        src: assetUrl('assets/all-day/AD20.W.png'),
+        cutouts: [
+          {
+            id: 'ad20-portrait',
+            src: assetUrl('assets/cutouts/ad20-portrait.jpg'),
+            x: 0,
+            y: 0,
+            width: 380,
+            height: 677,
+            label: 'Core Headband & Ruched Lightweight Jacket',
+          },
+          {
+            id: 'ad20-wall',
+            src: assetUrl('assets/cutouts/ad20-wall.jpg'),
+            x: 501,
+            y: 624,
+            width: 721,
+            height: 336,
+            label: 'Ruched Lightweight Jacket (Lynx)',
+          },
+          {
+            id: 'ad20-sneakers',
+            src: assetUrl('assets/cutouts/ad20-sneakers.jpg'),
+            x: 209,
+            y: 708,
+            width: 265,
+            height: 316,
+            label: 'Cloudtilt Moon (Dustrose | Dustrose)',
+          },
+        ],
+      },
     ],
   },
   {
@@ -52,10 +202,138 @@ export const TEST_BUILD_FOLDERS: TestBuildFolder[] = [
       'M150.36 4.87H176.37V9.73H166.155V37H160.53V9.73H150.36V4.87ZM180.095 4.87H195.665C202.1 4.87 206.06 7.885 206.06 13.555C206.06 17.605 204.215 20.44 200.75 21.655V21.745C203.855 22.15 205.52 24.715 205.52 28.63C205.52 32.905 206.15 35.695 207.275 37H201.245C200.66 36.19 200.39 34.75 200.39 32.23C200.39 28.72 199.85 26.47 198.815 25.39C197.78 24.31 196.25 23.77 194.18 23.77H185.72V37H180.095V4.87ZM185.72 19.495H195.08C198.455 19.495 200.435 17.83 200.435 14.365C200.435 11.035 198.815 9.46 195.035 9.46H185.72V19.495ZM220.374 4.87H226.359L238.734 37H232.704L229.689 28.495H216.864L213.849 37H208.044L220.374 4.87ZM223.389 10.405H223.254L218.394 24.22H228.204L223.389 10.405ZM241.794 4.87H247.419V37H241.794V4.87ZM254.093 4.87H260.033L274.703 28.54H274.793V4.87H280.148V37H274.208L259.583 13.375H259.448V37H254.093V4.87Z',
     photos: [
       { id: 'tr-cover', src: assetUrl('assets/train/TR.png') },
-      { id: 'tr-11', src: assetUrl('assets/train/TR11.M.png') },
-      { id: 'tr-12', src: assetUrl('assets/train/TR12.W.png') },
-      { id: 'tr-13', src: assetUrl('assets/train/TR13.W.png') },
-      { id: 'tr-14', src: assetUrl('assets/train/TR14.W.png') },
+      {
+        id: 'tr-11',
+        src: assetUrl('assets/train/TR11.M.png'),
+        cutouts: [
+          {
+            id: 'tr11-bend',
+            src: assetUrl('assets/cutouts/tr11-bend.jpg'),
+            x: 824,
+            y: 264,
+            width: 322,
+            height: 489,
+            label: 'Focus Tech Hoodie & Cloudpulse Pro',
+          },
+          {
+            id: 'tr11-wristband',
+            src: assetUrl('assets/cutouts/tr11-wristband.jpg'),
+            x: 718,
+            y: 564,
+            width: 155,
+            height: 383,
+            label: 'Core Headband & Courtside Wristband',
+          },
+        ],
+      },
+      {
+        id: 'tr-12',
+        src: assetUrl('assets/train/TR12.W.png'),
+        cutouts: [
+          {
+            id: 'tr12-hoodie',
+            src: assetUrl('assets/cutouts/tr12-hoodie.jpg'),
+            x: 785,
+            y: 706,
+            width: 410,
+            height: 224,
+            label: 'Club Collective FZ Hoodie (Ember)',
+          },
+          {
+            id: 'tr12-sneaker',
+            src: assetUrl('assets/cutouts/tr12-sneaker.jpg'),
+            x: 1218,
+            y: 706,
+            width: 222,
+            height: 281,
+            label: 'Cloud X 5 & Studio Flared Pants 30"',
+          },
+        ],
+      },
+      {
+        id: 'tr-13',
+        src: assetUrl('assets/train/TR13.W.png'),
+        cutouts: [
+          {
+            id: 'tr13-sneaker',
+            src: assetUrl('assets/cutouts/tr13-sneaker.jpg'),
+            x: 418,
+            y: 640,
+            width: 557,
+            height: 254,
+            label: 'Core Run Sock High & Cloudpulse Pro',
+          },
+          {
+            id: 'tr13-bra',
+            src: assetUrl('assets/cutouts/tr13-bra.jpg'),
+            x: 989,
+            y: 709,
+            width: 184,
+            height: 254,
+            label: 'Train Bra (Ember)',
+          },
+          {
+            id: 'tr13-puffer',
+            src: assetUrl('assets/cutouts/tr13-puffer.jpg'),
+            x: 1187,
+            y: 640,
+            width: 253,
+            height: 254,
+            label: 'Ascent Puffer Jacket (Urchin) detail',
+          },
+        ],
+      },
+      {
+        id: 'tr-14',
+        src: assetUrl('assets/train/TR14.W.png'),
+        cutouts: [
+          {
+            id: 'tr14-backpack',
+            src: assetUrl('assets/cutouts/tr14-backpack.jpg'),
+            x: 1058,
+            y: 669,
+            width: 382,
+            height: 234,
+            label: 'Speed Pack 18L (Thistle)',
+          },
+          {
+            id: 'tr14-blue-2',
+            src: assetUrl('assets/cutouts/tr14-blue-2.jpg'),
+            x: 207,
+            y: 429,
+            width: 191,
+            height: 373,
+            label: 'TRAIN 14.W side profile',
+          },
+          {
+            id: 'tr14-blue-4',
+            src: assetUrl('assets/cutouts/tr14-blue-4.jpg'),
+            x: 621,
+            y: 429,
+            width: 191,
+            height: 373,
+            label: 'TRAIN 14.W right profile',
+          },
+          {
+            id: 'tr14-blue-1',
+            src: assetUrl('assets/cutouts/tr14-blue-1.jpg'),
+            x: 0,
+            y: 530,
+            width: 191,
+            height: 373,
+            label: 'TRAIN 14.W front view',
+          },
+          {
+            id: 'tr14-blue-3',
+            src: assetUrl('assets/cutouts/tr14-blue-3.jpg'),
+            x: 414,
+            y: 530,
+            width: 191,
+            height: 373,
+            label: 'TRAIN 14.W back view',
+          },
+        ],
+      },
     ],
   },
 ];

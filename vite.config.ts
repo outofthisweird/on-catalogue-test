@@ -22,7 +22,7 @@ export default defineConfig({
         orientation: 'landscape',
       },
       workbox: {
-        globPatterns: ['**/*.{js,css,html,ico,png,svg,webp,woff2}'],
+        globPatterns: ['**/*.{js,css,html,ico,png,jpg,jpeg,svg,webp,woff2}'],
       },
     }),
   ],
