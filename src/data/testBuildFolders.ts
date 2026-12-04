@@ -59,7 +59,7 @@ export const TEST_BUILD_FOLDERS: TestBuildFolder[] = [
       { id: 'ad-cover', src: assetUrl('assets/all-day/AD-v3.jpg') },
       {
         id: 'ad-17',
-        src: assetUrl('assets/all-day/AD17.M.jpg'),
+        src: assetUrl('assets/all-day/AD17.M-v2.jpg'),
         cutouts: [
           {
             id: 'ad17-bag',
@@ -101,36 +101,36 @@ export const TEST_BUILD_FOLDERS: TestBuildFolder[] = [
         qrCodes: [
           {
             id: 'ad17-qr-shoes',
-            src: assetUrl('assets/qr/ad17-shoes.png'),
-            label: '신발',
+            src: assetUrl('assets/qr/ad17-shoes-v2.png'),
+            label: 'Shoes',
             rotation: -6.4,
             offsetX: -4,
           },
           {
             id: 'ad17-qr-hoodie',
-            src: assetUrl('assets/qr/ad17-hoodie.png'),
-            label: '후드집업',
+            src: assetUrl('assets/qr/ad17-hoodie-v2.png'),
+            label: 'Zip-Up Hoodie',
             rotation: 3.9,
             offsetX: 6,
           },
           {
-            id: 'ad17-qr-tshirt',
-            src: assetUrl('assets/qr/ad17-tshirt.png'),
-            label: '티셔츠',
+            id: 'ad17-qr-pants',
+            src: assetUrl('assets/qr/ad17-pants-v2.png'),
+            label: 'Pants',
             rotation: -2.8,
             offsetX: -2,
           },
           {
-            id: 'ad17-qr-pants',
-            src: assetUrl('assets/qr/ad17-pants.png'),
-            label: '바지',
+            id: 'ad17-qr-tshirt',
+            src: assetUrl('assets/qr/ad17-tshirt-v2.png'),
+            label: 'T-Shirt',
             rotation: 4.9,
             offsetX: 3,
           },
           {
             id: 'ad17-qr-bag',
-            src: assetUrl('assets/qr/ad17-bag.png'),
-            label: '가방',
+            src: assetUrl('assets/qr/ad17-bag-v2.png'),
+            label: 'Bag',
             rotation: -5.2,
             offsetX: -3,
           },
@@ -138,7 +138,7 @@ export const TEST_BUILD_FOLDERS: TestBuildFolder[] = [
       },
       {
         id: 'ad-18',
-        src: assetUrl('assets/all-day/AD18.W.jpg'),
+        src: assetUrl('assets/all-day/AD18.W-v2.jpg'),
         cutouts: [
           {
             id: 'ad18-editorial',
@@ -180,29 +180,29 @@ export const TEST_BUILD_FOLDERS: TestBuildFolder[] = [
         qrCodes: [
           {
             id: 'ad18-qr-shoes',
-            src: assetUrl('assets/qr/ad18-shoes.png'),
-            label: '신발',
+            src: assetUrl('assets/qr/ad18-shoes-v2.png'),
+            label: 'Shoes',
             rotation: -5.6,
             offsetX: -3,
           },
           {
             id: 'ad18-qr-quarter-zip',
-            src: assetUrl('assets/qr/ad18-quarter-zip.png'),
-            label: '1/4집업',
+            src: assetUrl('assets/qr/ad18-quarter-zip-v2.png'),
+            label: '1/4 Zip',
             rotation: 4.1,
             offsetX: 5,
           },
           {
             id: 'ad18-qr-jacket',
-            src: assetUrl('assets/qr/ad18-jacket.png'),
-            label: '자켓',
+            src: assetUrl('assets/qr/ad18-jacket-v2.png'),
+            label: 'Jacket',
             rotation: -3.2,
             offsetX: -2,
           },
           {
             id: 'ad18-qr-pants',
-            src: assetUrl('assets/qr/ad18-pants.png'),
-            label: '바지',
+            src: assetUrl('assets/qr/ad18-pants-v2.png'),
+            label: 'Pants',
             rotation: 4.8,
             offsetX: 4,
           },
@@ -210,7 +210,7 @@ export const TEST_BUILD_FOLDERS: TestBuildFolder[] = [
       },
       {
         id: 'ad-19',
-        src: assetUrl('assets/all-day/AD19.M.jpg'),
+        src: assetUrl('assets/all-day/AD19.M-v2.jpg'),
         cutouts: [
           {
             id: 'ad19-layering',
@@ -234,15 +234,15 @@ export const TEST_BUILD_FOLDERS: TestBuildFolder[] = [
         qrCodes: [
           {
             id: 'ad19-qr-shoes',
-            src: assetUrl('assets/qr/ad19-shoes.png'),
-            label: '신발',
+            src: assetUrl('assets/qr/ad19-shoes-v2.png'),
+            label: 'Shoes',
             rotation: -5.4,
             offsetX: -3,
           },
           {
             id: 'ad19-qr-tshirt',
-            src: assetUrl('assets/qr/ad19-tshirt.png'),
-            label: '티셔츠',
+            src: assetUrl('assets/qr/ad19-tshirt-v2.png'),
+            label: 'T-Shirt',
             rotation: 4.2,
             offsetX: 5,
           },
@@ -250,7 +250,7 @@ export const TEST_BUILD_FOLDERS: TestBuildFolder[] = [
       },
       {
         id: 'ad-20',
-        src: assetUrl('assets/all-day/AD20.W.jpg'),
+        src: assetUrl('assets/all-day/AD20.W-v2.jpg'),
         cutouts: [
           {
             id: 'ad20-portrait',
@@ -283,29 +283,29 @@ export const TEST_BUILD_FOLDERS: TestBuildFolder[] = [
         qrCodes: [
           {
             id: 'ad20-qr-shoes',
-            src: assetUrl('assets/qr/ad20-shoes.png'),
-            label: '신발',
+            src: assetUrl('assets/qr/ad20-shoes-v2.png'),
+            label: 'Shoes',
             rotation: -6.0,
             offsetX: -4,
           },
           {
             id: 'ad20-qr-pants',
-            src: assetUrl('assets/qr/ad20-pants.png'),
-            label: '바지',
+            src: assetUrl('assets/qr/ad20-pants-v2.png'),
+            label: 'Pants',
             rotation: 3.7,
             offsetX: 5,
           },
           {
             id: 'ad20-qr-leggings',
-            src: assetUrl('assets/qr/ad20-leggings.png'),
-            label: '레깅스',
+            src: assetUrl('assets/qr/ad20-leggings-v2.png'),
+            label: 'Leggings',
             rotation: -3.4,
             offsetX: -2,
           },
           {
             id: 'ad20-qr-headband',
-            src: assetUrl('assets/qr/ad20-headband.png'),
-            label: '헤어밴드',
+            src: assetUrl('assets/qr/ad20-headband-v2.png'),
+            label: 'Headband',
             rotation: 4.6,
             offsetX: 3,
           },
@@ -328,7 +328,7 @@ export const TEST_BUILD_FOLDERS: TestBuildFolder[] = [
       { id: 'tr-cover', src: assetUrl('assets/train/TR-v3.jpg') },
       {
         id: 'tr-11',
-        src: assetUrl('assets/train/TR11.M.jpg'),
+        src: assetUrl('assets/train/TR11.M-v2.jpg'),
         cutouts: [
           {
             id: 'tr11-bend',
@@ -389,7 +389,7 @@ export const TEST_BUILD_FOLDERS: TestBuildFolder[] = [
       },
       {
         id: 'tr-12',
-        src: assetUrl('assets/train/TR12.W.jpg'),
+        src: assetUrl('assets/train/TR12.W-v2.jpg'),
         cutouts: [
           {
             id: 'tr12-hoodie',
@@ -457,7 +457,7 @@ export const TEST_BUILD_FOLDERS: TestBuildFolder[] = [
       },
       {
         id: 'tr-13',
-        src: assetUrl('assets/train/TR13.W.jpg'),
+        src: assetUrl('assets/train/TR13.W-v2.jpg'),
         cutouts: [
           {
             id: 'tr13-sneaker',
@@ -527,7 +527,7 @@ export const TEST_BUILD_FOLDERS: TestBuildFolder[] = [
       },
       {
         id: 'tr-14',
-        src: assetUrl('assets/train/TR14.W.jpg'),
+        src: assetUrl('assets/train/TR14.W-v2.jpg'),
         cutouts: [
           {
             id: 'tr14-backpack',
