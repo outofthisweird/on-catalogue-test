@@ -287,7 +287,7 @@ export const FOLDERS: FolderBinder[] = [
   },
   {
     id: 'train',
-    name: 'TRAIN',
+    name: 'TRAINING',
     color: '#1BFF00',
     tabLeftPercent: 10.5,
     tabWidthPercent: 21,

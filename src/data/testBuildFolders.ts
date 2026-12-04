@@ -42,7 +42,7 @@ export interface TestBuildFolder {
 
 const assetUrl = (path: string) => `${import.meta.env.BASE_URL}${path.replace(/^\/+/, '')}`;
 
-// Exact folder vector definitions from attached Group 118.svg (ALL DAY) & Group 119.svg (TRAIN)
+// Exact folder vector definitions from attached Group 118.svg (ALL DAY) & Group 119.svg (TRAINING)
 export const TEST_BUILD_FOLDERS: TestBuildFolder[] = [
   {
     id: 'all-day',
@@ -56,10 +56,10 @@ export const TEST_BUILD_FOLDERS: TestBuildFolder[] = [
     labelPath:
       'M12.3304 4.87H18.3154L30.6904 37H24.6604L21.6454 28.495H8.82043L5.80543 37H0.00042969L12.3304 4.87ZM15.3454 10.405H15.2104L10.3504 24.22H20.1604L15.3454 10.405ZM33.7501 4.87H39.3751V32.14H55.7101V37H33.7501V4.87ZM59.5899 4.87H65.2149V32.14H81.5499V37H59.5899V4.87ZM97.9542 4.87H111.499C120.004 4.87 125.449 10.9 125.449 20.935C125.449 31.15 120.004 37 111.409 37H97.9542V4.87ZM103.579 32.41H109.339C116.584 32.41 119.824 28.855 119.824 20.935C119.824 14.41 117.709 9.46 109.384 9.46H103.579V32.41ZM139.025 4.87H145.01L157.385 37H151.355L148.34 28.495H135.515L132.5 37H126.695L139.025 4.87ZM142.04 10.405H141.905L137.045 24.22H146.855L142.04 10.405ZM153.415 4.87H159.94L168.445 19.27L176.815 4.87H183.115L171.1 24.4V37H165.475V24.4L153.415 4.87Z',
     photos: [
-      { id: 'ad-cover', src: assetUrl('assets/all-day/AD-v3.jpg') },
+      { id: 'ad-cover', src: assetUrl('assets/all-day/AD-v4.jpg') },
       {
         id: 'ad-17',
-        src: assetUrl('assets/all-day/AD17.M-v2.jpg'),
+        src: assetUrl('assets/all-day/AD17.M-v3.jpg'),
         cutouts: [
           {
             id: 'ad17-bag',
@@ -100,9 +100,9 @@ export const TEST_BUILD_FOLDERS: TestBuildFolder[] = [
         ],
         qrCodes: [
           {
-            id: 'ad17-qr-shoes',
-            src: assetUrl('assets/qr/ad17-shoes-v2.png'),
-            label: 'Shoes',
+            id: 'ad17-qr-tshirt',
+            src: assetUrl('assets/qr/ad17-tshirt-v2.png'),
+            label: 'T-Shirt',
             rotation: -6.4,
             offsetX: -4,
           },
@@ -121,9 +121,9 @@ export const TEST_BUILD_FOLDERS: TestBuildFolder[] = [
             offsetX: -2,
           },
           {
-            id: 'ad17-qr-tshirt',
-            src: assetUrl('assets/qr/ad17-tshirt-v2.png'),
-            label: 'T-Shirt',
+            id: 'ad17-qr-shoes',
+            src: assetUrl('assets/qr/ad17-shoes-v2.png'),
+            label: 'Shoes',
             rotation: 4.9,
             offsetX: 3,
           },
@@ -138,7 +138,7 @@ export const TEST_BUILD_FOLDERS: TestBuildFolder[] = [
       },
       {
         id: 'ad-18',
-        src: assetUrl('assets/all-day/AD18.W-v2.jpg'),
+        src: assetUrl('assets/all-day/AD18.W-v3.jpg'),
         cutouts: [
           {
             id: 'ad18-editorial',
@@ -179,30 +179,30 @@ export const TEST_BUILD_FOLDERS: TestBuildFolder[] = [
         ],
         qrCodes: [
           {
-            id: 'ad18-qr-shoes',
-            src: assetUrl('assets/qr/ad18-shoes-v2.png'),
-            label: 'Shoes',
-            rotation: -5.6,
-            offsetX: -3,
-          },
-          {
             id: 'ad18-qr-quarter-zip',
             src: assetUrl('assets/qr/ad18-quarter-zip-v2.png'),
             label: '1/4 Zip',
-            rotation: 4.1,
-            offsetX: 5,
+            rotation: -5.6,
+            offsetX: -3,
           },
           {
             id: 'ad18-qr-jacket',
             src: assetUrl('assets/qr/ad18-jacket-v2.png'),
             label: 'Jacket',
-            rotation: -3.2,
-            offsetX: -2,
+            rotation: 4.1,
+            offsetX: 5,
           },
           {
             id: 'ad18-qr-pants',
             src: assetUrl('assets/qr/ad18-pants-v2.png'),
             label: 'Pants',
+            rotation: -3.2,
+            offsetX: -2,
+          },
+          {
+            id: 'ad18-qr-shoes',
+            src: assetUrl('assets/qr/ad18-shoes-v2.png'),
+            label: 'Shoes',
             rotation: 4.8,
             offsetX: 4,
           },
@@ -210,7 +210,7 @@ export const TEST_BUILD_FOLDERS: TestBuildFolder[] = [
       },
       {
         id: 'ad-19',
-        src: assetUrl('assets/all-day/AD19.M-v2.jpg'),
+        src: assetUrl('assets/all-day/AD19.M-v3.jpg'),
         cutouts: [
           {
             id: 'ad19-layering',
@@ -233,16 +233,16 @@ export const TEST_BUILD_FOLDERS: TestBuildFolder[] = [
         ],
         qrCodes: [
           {
-            id: 'ad19-qr-shoes',
-            src: assetUrl('assets/qr/ad19-shoes-v2.png'),
-            label: 'Shoes',
+            id: 'ad19-qr-tshirt',
+            src: assetUrl('assets/qr/ad19-tshirt-v2.png'),
+            label: 'T-Shirt',
             rotation: -5.4,
             offsetX: -3,
           },
           {
-            id: 'ad19-qr-tshirt',
-            src: assetUrl('assets/qr/ad19-tshirt-v2.png'),
-            label: 'T-Shirt',
+            id: 'ad19-qr-shoes',
+            src: assetUrl('assets/qr/ad19-shoes-v2.png'),
+            label: 'Shoes',
             rotation: 4.2,
             offsetX: 5,
           },
@@ -250,7 +250,7 @@ export const TEST_BUILD_FOLDERS: TestBuildFolder[] = [
       },
       {
         id: 'ad-20',
-        src: assetUrl('assets/all-day/AD20.W-v2.jpg'),
+        src: assetUrl('assets/all-day/AD20.W-v3.jpg'),
         cutouts: [
           {
             id: 'ad20-portrait',
@@ -282,30 +282,30 @@ export const TEST_BUILD_FOLDERS: TestBuildFolder[] = [
         ],
         qrCodes: [
           {
-            id: 'ad20-qr-shoes',
-            src: assetUrl('assets/qr/ad20-shoes-v2.png'),
-            label: 'Shoes',
+            id: 'ad20-qr-headband',
+            src: assetUrl('assets/qr/ad20-headband-v2.png'),
+            label: 'Headband',
             rotation: -6.0,
             offsetX: -4,
+          },
+          {
+            id: 'ad20-qr-tights',
+            src: assetUrl('assets/qr/ad20-tights-v3.png'),
+            label: 'Tights',
+            rotation: 3.7,
+            offsetX: 5,
           },
           {
             id: 'ad20-qr-pants',
             src: assetUrl('assets/qr/ad20-pants-v2.png'),
             label: 'Pants',
-            rotation: 3.7,
-            offsetX: 5,
-          },
-          {
-            id: 'ad20-qr-leggings',
-            src: assetUrl('assets/qr/ad20-leggings-v2.png'),
-            label: 'Leggings',
             rotation: -3.4,
             offsetX: -2,
           },
           {
-            id: 'ad20-qr-headband',
-            src: assetUrl('assets/qr/ad20-headband-v2.png'),
-            label: 'Headband',
+            id: 'ad20-qr-shoes',
+            src: assetUrl('assets/qr/ad20-shoes-v2.png'),
+            label: 'Shoes',
             rotation: 4.6,
             offsetX: 3,
           },
@@ -315,7 +315,7 @@ export const TEST_BUILD_FOLDERS: TestBuildFolder[] = [
   },
   {
     id: 'train',
-    name: 'TRAIN',
+    name: 'TRAINING',
     color: '#11FF00',
     svgFile: assetUrl('assets/folders/Group 119.svg'),
     viewBoxWidth: 1400,
@@ -323,12 +323,12 @@ export const TEST_BUILD_FOLDERS: TestBuildFolder[] = [
     tabWidth: 300,
     tabHeight: 70,
     labelPath:
-      'M150.36 4.87H176.37V9.73H166.155V37H160.53V9.73H150.36V4.87ZM180.095 4.87H195.665C202.1 4.87 206.06 7.885 206.06 13.555C206.06 17.605 204.215 20.44 200.75 21.655V21.745C203.855 22.15 205.52 24.715 205.52 28.63C205.52 32.905 206.15 35.695 207.275 37H201.245C200.66 36.19 200.39 34.75 200.39 32.23C200.39 28.72 199.85 26.47 198.815 25.39C197.78 24.31 196.25 23.77 194.18 23.77H185.72V37H180.095V4.87ZM185.72 19.495H195.08C198.455 19.495 200.435 17.83 200.435 14.365C200.435 11.035 198.815 9.46 195.035 9.46H185.72V19.495ZM220.374 4.87H226.359L238.734 37H232.704L229.689 28.495H216.864L213.849 37H208.044L220.374 4.87ZM223.389 10.405H223.254L218.394 24.22H228.204L223.389 10.405ZM241.794 4.87H247.419V37H241.794V4.87ZM254.093 4.87H260.033L274.703 28.54H274.793V4.87H280.148V37H274.208L259.583 13.375H259.448V37H254.093V4.87Z',
+      'M150.36 4.87H176.37V9.73H166.155V37H160.53V9.73H150.36V4.87ZM180.095 4.87H195.665C202.1 4.87 206.06 7.885 206.06 13.555C206.06 17.605 204.215 20.44 200.75 21.655V21.745C203.855 22.15 205.52 24.715 205.52 28.63C205.52 32.905 206.15 35.695 207.275 37H201.245C200.66 36.19 200.39 34.75 200.39 32.23C200.39 28.72 199.85 26.47 198.815 25.39C197.78 24.31 196.25 23.77 194.18 23.77H185.72V37H180.095V4.87ZM185.72 19.495H195.08C198.455 19.495 200.435 17.83 200.435 14.365C200.435 11.035 198.815 9.46 195.035 9.46H185.72V19.495ZM220.374 4.87H226.359L238.734 37H232.704L229.689 28.495H216.864L213.849 37H208.044L220.374 4.87ZM223.389 10.405H223.254L218.394 24.22H228.204L223.389 10.405ZM241.794 4.87H247.419V37H241.794V4.87ZM254.093 4.87H260.033L274.703 28.54H274.793V4.87H280.148V37H274.208L259.583 13.375H259.448V37H254.093V4.87ZM286.793 4.87H292.418V37H286.793V4.87ZM299.093 4.87H305.033L319.703 28.54H319.793V4.87H325.148V37H319.208L304.583 13.375H304.448V37H299.093V4.87ZM345.698 4.105C352.583 4.105 358.568 7.75 359.468 15.085H353.978C353.348 10.81 349.523 8.695 345.698 8.695C338.858 8.695 335.933 14.905 335.933 20.935C335.933 27.235 338.813 33.175 345.878 33.175C351.458 33.175 354.563 29.845 354.698 24.355H346.148V20.08H359.828V37H356.228L355.373 33.22C352.628 36.37 349.883 37.765 345.698 37.765C336.113 37.765 330.308 30.07 330.308 20.935C330.308 11.8 336.113 4.105 345.698 4.105Z',
     photos: [
-      { id: 'tr-cover', src: assetUrl('assets/train/TR-v3.jpg') },
+      { id: 'tr-cover', src: assetUrl('assets/train/TR-v4.jpg') },
       {
         id: 'tr-11',
-        src: assetUrl('assets/train/TR11.M-v2.jpg'),
+        src: assetUrl('assets/train/TR11.M-v3.jpg'),
         cutouts: [
           {
             id: 'tr11-bend',
@@ -351,9 +351,9 @@ export const TEST_BUILD_FOLDERS: TestBuildFolder[] = [
         ],
         qrCodes: [
           {
-            id: 'tr11-qr-shorts',
-            src: assetUrl('assets/qr/tr11-shorts.png'),
-            label: 'Shorts',
+            id: 'tr11-qr-headband',
+            src: assetUrl('assets/qr/tr11-headband.png'),
+            label: 'Headband',
             rotation: -6.2,
             offsetX: -4,
           },
@@ -372,9 +372,9 @@ export const TEST_BUILD_FOLDERS: TestBuildFolder[] = [
             offsetX: -2,
           },
           {
-            id: 'tr11-qr-headband',
-            src: assetUrl('assets/qr/tr11-headband.png'),
-            label: 'Headband',
+            id: 'tr11-qr-shorts',
+            src: assetUrl('assets/qr/tr11-shorts.png'),
+            label: 'Shorts',
             rotation: 4.7,
             offsetX: 3,
           },
@@ -389,7 +389,7 @@ export const TEST_BUILD_FOLDERS: TestBuildFolder[] = [
       },
       {
         id: 'tr-12',
-        src: assetUrl('assets/train/TR12.W-v2.jpg'),
+        src: assetUrl('assets/train/TR12.W-v3.jpg'),
         cutouts: [
           {
             id: 'tr12-hoodie',
@@ -412,9 +412,9 @@ export const TEST_BUILD_FOLDERS: TestBuildFolder[] = [
         ],
         qrCodes: [
           {
-            id: 'tr12-qr-zip-up-hoodie',
-            src: assetUrl('assets/qr/tr12-zip-up-hoodie.png'),
-            label: 'Zip-Up Hoodie',
+            id: 'tr12-qr-bra',
+            src: assetUrl('assets/qr/tr12-bra-v2.png'),
+            label: 'Bra',
             rotation: -5.8,
             offsetX: -4,
           },
@@ -426,9 +426,9 @@ export const TEST_BUILD_FOLDERS: TestBuildFolder[] = [
             offsetX: 5,
           },
           {
-            id: 'tr12-qr-sports-bra',
-            src: assetUrl('assets/qr/tr12-sports-bra.png'),
-            label: 'Sports Bra',
+            id: 'tr12-qr-zip-up-hoodie',
+            src: assetUrl('assets/qr/tr12-zip-up-hoodie.png'),
+            label: 'Zip-Up Hoodie',
             rotation: -3.1,
             offsetX: -2,
           },
@@ -440,16 +440,16 @@ export const TEST_BUILD_FOLDERS: TestBuildFolder[] = [
             offsetX: 4,
           },
           {
-            id: 'tr12-qr-bag',
-            src: assetUrl('assets/qr/tr12-bag.png'),
-            label: 'Bag',
+            id: 'tr12-qr-shoes',
+            src: assetUrl('assets/qr/tr12-shoes.png'),
+            label: 'Shoes',
             rotation: -4.8,
             offsetX: -3,
           },
           {
-            id: 'tr12-qr-shoes',
-            src: assetUrl('assets/qr/tr12-shoes.png'),
-            label: 'Shoes',
+            id: 'tr12-qr-bag',
+            src: assetUrl('assets/qr/tr12-bag.png'),
+            label: 'Bag',
             rotation: 3.6,
             offsetX: 3,
           },
@@ -457,7 +457,7 @@ export const TEST_BUILD_FOLDERS: TestBuildFolder[] = [
       },
       {
         id: 'tr-13',
-        src: assetUrl('assets/train/TR13.W-v2.jpg'),
+        src: assetUrl('assets/train/TR13.W-v3.jpg'),
         cutouts: [
           {
             id: 'tr13-sneaker',
@@ -489,23 +489,23 @@ export const TEST_BUILD_FOLDERS: TestBuildFolder[] = [
         ],
         qrCodes: [
           {
-            id: 'tr13-qr-jacket',
-            src: assetUrl('assets/qr/tr13-jacket.png'),
-            label: 'Jacket',
+            id: 'tr13-qr-bra',
+            src: assetUrl('assets/qr/tr13-bra-v2.png'),
+            label: 'Bra',
             rotation: -6.0,
             offsetX: -4,
           },
           {
-            id: 'tr13-qr-leggings',
-            src: assetUrl('assets/qr/tr13-leggings.png'),
-            label: 'Leggings',
+            id: 'tr13-qr-jacket',
+            src: assetUrl('assets/qr/tr13-jacket.png'),
+            label: 'Jacket',
             rotation: 4.0,
             offsetX: 5,
           },
           {
-            id: 'tr13-qr-sports-bra',
-            src: assetUrl('assets/qr/tr13-sports-bra.png'),
-            label: 'Sports Bra',
+            id: 'tr13-qr-tights',
+            src: assetUrl('assets/qr/tr13-tights-v2.png'),
+            label: 'Tights',
             rotation: -3.0,
             offsetX: -2,
           },
@@ -527,7 +527,7 @@ export const TEST_BUILD_FOLDERS: TestBuildFolder[] = [
       },
       {
         id: 'tr-14',
-        src: assetUrl('assets/train/TR14.W-v2.jpg'),
+        src: assetUrl('assets/train/TR14.W-v3.jpg'),
         cutouts: [
           {
             id: 'tr14-backpack',
@@ -545,7 +545,7 @@ export const TEST_BUILD_FOLDERS: TestBuildFolder[] = [
             y: 429,
             width: 191,
             height: 373,
-            label: 'TRAIN 14.W side profile',
+            label: 'TRAINING 14.W side profile',
           },
           {
             id: 'tr14-blue-4',
@@ -554,7 +554,7 @@ export const TEST_BUILD_FOLDERS: TestBuildFolder[] = [
             y: 429,
             width: 191,
             height: 373,
-            label: 'TRAIN 14.W right profile',
+            label: 'TRAINING 14.W right profile',
           },
           {
             id: 'tr14-blue-1',
@@ -563,7 +563,7 @@ export const TEST_BUILD_FOLDERS: TestBuildFolder[] = [
             y: 530,
             width: 191,
             height: 373,
-            label: 'TRAIN 14.W front view',
+            label: 'TRAINING 14.W front view',
           },
           {
             id: 'tr14-blue-3',
@@ -572,14 +572,14 @@ export const TEST_BUILD_FOLDERS: TestBuildFolder[] = [
             y: 530,
             width: 191,
             height: 373,
-            label: 'TRAIN 14.W back view',
+            label: 'TRAINING 14.W back view',
           },
         ],
         qrCodes: [
           {
-            id: 'tr14-qr-sports-bra',
-            src: assetUrl('assets/qr/tr14-sports-bra.png'),
-            label: 'Sports Bra',
+            id: 'tr14-qr-bra',
+            src: assetUrl('assets/qr/tr14-bra-v2.png'),
+            label: 'Bra',
             rotation: -5.9,
             offsetX: -4,
           },
@@ -598,16 +598,16 @@ export const TEST_BUILD_FOLDERS: TestBuildFolder[] = [
             offsetX: -2,
           },
           {
-            id: 'tr14-qr-bag',
-            src: assetUrl('assets/qr/tr14-bag.png'),
-            label: 'Bag',
+            id: 'tr14-qr-shoes',
+            src: assetUrl('assets/qr/tr14-shoes.png'),
+            label: 'Shoes',
             rotation: 4.9,
             offsetX: 3,
           },
           {
-            id: 'tr14-qr-shoes',
-            src: assetUrl('assets/qr/tr14-shoes.png'),
-            label: 'Shoes',
+            id: 'tr14-qr-bag',
+            src: assetUrl('assets/qr/tr14-bag.png'),
+            label: 'Bag',
             rotation: -5.1,
             offsetX: -3,
           },
