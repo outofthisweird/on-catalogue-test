@@ -1,0 +1,39 @@
+import { defineConfig } from 'vite';
+import react from '@vitejs/plugin-react';
+import tailwindcss from '@tailwindcss/vite';
+import { VitePWA } from 'vite-plugin-pwa';
+
+const base = process.env.VITE_BASE_PATH || '/';
+
+export default defineConfig({
+  base,
+  plugins: [
+    react(),
+    tailwindcss(),
+    VitePWA({
+      registerType: 'autoUpdate',
+      manifest: {
+        name: 'ON ARCHIVE — Store Lookbook Zine',
+        short_name: 'ON ARCHIVE',
+        description: 'Interactive tactile lookbook zine for in-store iPad display',
+        theme_color: '#ECEAE4',
+        background_color: '#ECEAE4',
+        display: 'standalone',
+        orientation: 'landscape',
+      },
+      workbox: {
+        globPatterns: ['**/*.{js,css,html,ico,png,svg,webp,woff2}'],
+      },
+    }),
+  ],
+  server: {
+    host: true,
+    port: 5173,
+    allowedHosts: true,
+  },
+  preview: {
+    host: true,
+    port: 4173,
+    allowedHosts: true,
+  },
+});

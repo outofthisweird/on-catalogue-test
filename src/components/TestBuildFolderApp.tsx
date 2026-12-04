@@ -1,0 +1,952 @@
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  motion,
+  useAnimationControls,
+  useMotionValue,
+  useTransform,
+  type MotionValue,
+  type PanInfo,
+} from 'framer-motion';
+import type { LookbookPhoto, TestBuildFolder } from '../data/testBuildFolders';
+import { PinchZoomPreview, type PreviewSession } from './PinchZoomPreview';
+import { tactileAudio } from '../utils/tactileAudio';
+
+interface TestBuildFolderAppProps {
+  folders: TestBuildFolder[];
+}
+
+type StageMode = 'stack' | 'peek' | 'open';
+
+interface FlyingCardState {
+  flipId: number;
+  photo: LookbookPhoto;
+  direction: -1 | 1; // -1 = sweep left to back, +1 = sweep right to back
+  startX: number;
+  startRotate: number;
+  sheetWidth: number;
+  sheetHeight: number;
+  backDepth: number;
+}
+
+const SHEET_ASPECT = 1440 / 1024;
+const STACK_PEEK_PX = 3.5;
+const STACK_SCALE_STEP = 0.012;
+
+// Compensate for center-origin scale shrinkage so each deeper sheet's top edge peeks cleanly above the front sheet
+const getStackCardY = (depth: number, sheetHeight: number) => {
+  if (depth === 0) return 0;
+  const scaleShrinkHalfH = (sheetHeight * depth * STACK_SCALE_STEP) / 2;
+  return -(scaleShrinkHalfH + depth * STACK_PEEK_PX);
+};
+
+/**
+ * Flipped sheet animation:
+ * Phase 1 (zIndex 45, front): sweeps cleanly out left or right until clear of the stack.
+ * Phase 2 (zIndex 2, back): drops behind the entire image stack and tucks smoothly into the back slot.
+ */
+const FlyingDeckCard: React.FC<{
+  card: FlyingCardState;
+  sheetWidth: number;
+  sheetHeight: number;
+  onComplete: (flipId: number) => void;
+}> = ({ card, sheetWidth, sheetHeight, onComplete }) => {
+  const controls = useAnimationControls();
+  const [behind, setBehind] = useState(false);
+  const onCompleteRef = useRef(onComplete);
+  onCompleteRef.current = onComplete;
+
+  useEffect(() => {
+    let cancelled = false;
+
+    const clearX = card.direction * card.sheetWidth * 1.015;
+    const remainingDist = Math.abs(clearX - card.startX);
+    const outDuration = Math.max(
+      0.13,
+      Math.min(0.22, (remainingDist / Math.max(card.sheetWidth, 1)) * 0.22)
+    );
+    const backY = getStackCardY(card.backDepth, card.sheetHeight);
+    const backScale = 1 - card.backDepth * STACK_SCALE_STEP;
+
+    const run = async () => {
+      await controls.start({
+        x: clearX,
+        y: 8,
+        rotate: card.direction * 2.8,
+        scale: 0.945,
+        transition: {
+          duration: outDuration,
+          ease: [0.22, 0.85, 0.36, 1],
+        },
+      });
+      if (cancelled) return;
+
+      // Clear of deck: drop behind all stacked sheets with zero visual pop
+      setBehind(true);
+
+      await controls.start({
+        x: 0,
+        y: backY,
+        rotate: 0,
+        scale: backScale,
+        transition: {
+          duration: 0.27,
+          ease: [0.22, 1, 0.36, 1],
+        },
+      });
+      if (!cancelled) {
+        onCompleteRef.current(card.flipId);
+      }
+    };
+
+    run();
+    return () => {
+      cancelled = true;
+      controls.stop();
+    };
+    // Run once per flip instance
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  return (
+    <motion.div
+      initial={{
+        x: card.startX,
+        y: 0,
+        rotate: card.startRotate,
+        scale: 1,
+      }}
+      animate={controls}
+      style={{
+        width: sheetWidth,
+        height: sheetHeight,
+        zIndex: behind ? 2 : 45,
+        willChange: 'transform',
+      }}
+      className="absolute bg-white pointer-events-none select-none overflow-hidden shadow-[0_8px_28px_rgba(0,0,0,0.16)]"
+    >
+      <img
+        src={card.photo.src}
+        alt=""
+        draggable={false}
+        className="w-full h-full object-contain block pointer-events-none select-none"
+      />
+      <div
+        className="absolute inset-0 pointer-events-none bg-black transition-opacity duration-200"
+        style={{ opacity: behind ? 0.1 : 0 }}
+      />
+    </motion.div>
+  );
+};
+
+/**
+ * Isolated draggable top card so releasing a swipe never leaks spring momentum
+ * into the newly promoted sheet underneath.
+ */
+const ActiveTopSheet: React.FC<{
+  photo: LookbookPhoto;
+  sheetWidth: number;
+  sheetHeight: number;
+  canDrag: boolean;
+  isLiftedInPreview: boolean;
+  sheetRef: React.RefObject<HTMLDivElement | null>;
+  sharedDragAbs: MotionValue<number>;
+  onDragPeekDir: (dir: -1 | 0 | 1) => void;
+  onSwipeCommit: (step: 1 | -1, sweepDir: -1 | 1, startX: number, startRotate: number) => void;
+}> = ({
+  photo,
+  sheetWidth,
+  sheetHeight,
+  canDrag,
+  isLiftedInPreview,
+  sheetRef,
+  sharedDragAbs,
+  onDragPeekDir,
+  onSwipeCommit,
+}) => {
+  const localDragX = useMotionValue(0);
+  const localRotate = useTransform(localDragX, [-320, 0, 320], [-2.6, 0, 2.6]);
+
+  useEffect(() => {
+    const unsubscribe = localDragX.on('change', (val) => {
+      sharedDragAbs.set(Math.abs(val));
+    });
+    return () => {
+      unsubscribe();
+      sharedDragAbs.set(0);
+    };
+  }, [localDragX, sharedDragAbs]);
+
+  // Snap drag to 0 cleanly if drag gets disabled (e.g. second finger placed for pinch)
+  useEffect(() => {
+    if (!canDrag) {
+      localDragX.set(0);
+      sharedDragAbs.set(0);
+    }
+  }, [canDrag, localDragX, sharedDragAbs]);
+
+  const handleDrag = (_: MouseEvent | TouchEvent | PointerEvent, info: PanInfo) => {
+    if (!canDrag) return;
+    if (info.offset.x < -8) {
+      onDragPeekDir(-1);
+    } else if (info.offset.x > 8) {
+      onDragPeekDir(1);
+    }
+  };
+
+  const handleDragEnd = (_: MouseEvent | TouchEvent | PointerEvent, info: PanInfo) => {
+    if (!canDrag) {
+      localDragX.set(0);
+      sharedDragAbs.set(0);
+      onDragPeekDir(0);
+      return;
+    }
+
+    const currentX = localDragX.get();
+    const currentRot = (currentX / 320) * 2.6;
+
+    if (info.offset.x < -58 || info.velocity.x < -320) {
+      // Swiped left -> next photo, current card sweeps LEFT to back of stack
+      onSwipeCommit(1, -1, currentX, currentRot);
+    } else if (info.offset.x > 58 || info.velocity.x > 320) {
+      // Swiped right -> prev photo, current card sweeps RIGHT to back of stack
+      onSwipeCommit(-1, 1, currentX, currentRot);
+    } else {
+      onDragPeekDir(0);
+    }
+  };
+
+  return (
+    <motion.div
+      ref={sheetRef}
+      style={{
+        width: sheetWidth,
+        height: sheetHeight,
+        zIndex: 25,
+        x: localDragX,
+        rotate: localRotate,
+        opacity: isLiftedInPreview ? 0 : 1,
+        willChange: 'transform',
+      }}
+      initial={{
+        scale: 1 - STACK_SCALE_STEP,
+        y: getStackCardY(1, sheetHeight),
+      }}
+      animate={{
+        scale: 1,
+        y: 0,
+      }}
+      transition={{
+        type: 'spring',
+        stiffness: 380,
+        damping: 33,
+        mass: 0.85,
+      }}
+      drag={canDrag ? 'x' : false}
+      dragConstraints={{ left: 0, right: 0 }}
+      dragElastic={0.62}
+      onDrag={handleDrag}
+      onDragEnd={handleDragEnd}
+      className="absolute bg-white overflow-hidden sheet-elevation cursor-grab active:cursor-grabbing"
+    >
+      <img
+        src={photo.src}
+        alt=""
+        draggable={false}
+        className="w-full h-full object-contain block pointer-events-none select-none"
+      />
+    </motion.div>
+  );
+};
+
+export const TestBuildFolderApp: React.FC<TestBuildFolderAppProps> = ({ folders }) => {
+  const [mode, setMode] = useState<StageMode>('stack');
+  const [selectedFolderIdx, setSelectedFolderIdx] = useState<number>(folders.length - 1);
+  const [hoveredFolderIdx, setHoveredFolderIdx] = useState<number | null>(null);
+
+  // Per-folder active photo index
+  const [photoIndexMap, setPhotoIndexMap] = useState<Record<string, number>>({});
+  // Active cards currently animating to the back of the deck
+  const [flyingCards, setFlyingCards] = useState<FlyingCardState[]>([]);
+  // Direction the user is currently dragging (-1 left -> next, +1 right -> prev, 0 idle)
+  const [dragPeekDir, setDragPeekDir] = useState<-1 | 0 | 1>(0);
+  // Multi-touch guard so 2-finger pinch never triggers 1-finger horizontal drag
+  const [isMultiTouch, setIsMultiTouch] = useState(false);
+
+  // Top-layer pinch-to-zoom preview session
+  const [previewSession, setPreviewSession] = useState<PreviewSession | null>(null);
+
+  const stageRef = useRef<HTMLDivElement>(null);
+  const deckSlotRef = useRef<HTMLDivElement>(null);
+  const activeSheetRef = useRef<HTMLDivElement>(null);
+  const [stageSize, setStageSize] = useState({ width: 1400, height: 870 });
+
+  const openTimerRef = useRef<number | null>(null);
+  const flipSeqRef = useRef(0);
+
+  // Trackpad horizontal scroll gesture & inertia tracking
+  const wheelStateRef = useRef({
+    accumX: 0,
+    lastTime: 0,
+    lastAbsX: 0,
+    lockedUntil: 0,
+    inInertiaTail: false,
+    closedLockUntil: 0,
+  });
+
+  // Live drag distance drives subtle promotion of the next card underneath
+  const sharedDragAbs = useMotionValue(0);
+  const nextScaleFromDrag = useTransform(sharedDragAbs, [0, 240], [1 - STACK_SCALE_STEP, 1]);
+
+  // Preload all edited lookbook spreads for instant zero-flash flipping & zoom
+  useEffect(() => {
+    folders.forEach((folder) => {
+      folder.photos.forEach((photo) => {
+        const img = new Image();
+        img.src = photo.src;
+        if (typeof img.decode === 'function') {
+          img.decode().catch(() => {});
+        }
+      });
+    });
+  }, [folders]);
+
+  // Track stage size for exact 1:1 SVG folder geometry and sheet framing
+  useEffect(() => {
+    const el = stageRef.current;
+    if (!el) return;
+
+    const update = () => {
+      setStageSize({
+        width: el.clientWidth || 1400,
+        height: el.clientHeight || 870,
+      });
+    };
+    update();
+
+    const observer = new ResizeObserver(update);
+    observer.observe(el);
+    window.addEventListener('resize', update);
+    return () => {
+      observer.disconnect();
+      window.removeEventListener('resize', update);
+    };
+  }, []);
+
+  // Multi-touch detection so pinch gestures cleanly preempt horizontal drag
+  useEffect(() => {
+    const onTouch = (e: TouchEvent) => {
+      const multi = e.touches.length >= 2;
+      setIsMultiTouch(multi);
+      if (multi) {
+        setDragPeekDir(0);
+      }
+    };
+    window.addEventListener('touchstart', onTouch, { passive: true });
+    window.addEventListener('touchend', onTouch, { passive: true });
+    window.addEventListener('touchcancel', onTouch, { passive: true });
+    return () => {
+      window.removeEventListener('touchstart', onTouch);
+      window.removeEventListener('touchend', onTouch);
+      window.removeEventListener('touchcancel', onTouch);
+    };
+  }, []);
+
+  const clearOpenTimer = useCallback(() => {
+    if (openTimerRef.current !== null) {
+      window.clearTimeout(openTimerRef.current);
+      openTimerRef.current = null;
+    }
+  }, []);
+
+  useEffect(() => () => clearOpenTimer(), [clearOpenTimer]);
+
+  const activeFolder = folders[selectedFolderIdx];
+  const activePhotos = activeFolder.photos;
+  const currentPhotoIndex = photoIndexMap[activeFolder.id] ?? 0;
+  const currentPhoto = activePhotos[currentPhotoIndex] ?? activePhotos[0];
+
+  // Exact SVG-derived dimensions (70 / 1400 = 0.05)
+  const tabHeight = Math.max(36, Math.round((stageSize.width * 70) / 1400));
+  const stackStep = Math.max(32, Math.round(tabHeight * 0.62));
+  const bottomPeekHeight = Math.max(36, Math.round(tabHeight * 0.62));
+
+  // Compute maximal 1440:1024 sheet dimensions that fit cleanly inside the open folder
+  const hasLowerPeekingFolder = selectedFolderIdx < folders.length - 1;
+  const activeFolderTopY = selectedFolderIdx * stackStep;
+  const stackTopAllowance = Math.ceil((activePhotos.length - 1) * STACK_PEEK_PX);
+
+  const sheetRectDims = useMemo(() => {
+    const padX = Math.max(14, Math.round(stageSize.width * 0.015));
+    const padTop = stackTopAllowance + Math.max(12, Math.round(stageSize.height * 0.018));
+    const padBottom =
+      (hasLowerPeekingFolder ? bottomPeekHeight : 0) +
+      Math.max(14, Math.round(stageSize.height * 0.018));
+
+    const availW = Math.max(200, stageSize.width - padX * 2);
+    const availH = Math.max(
+      160,
+      stageSize.height - activeFolderTopY - tabHeight - padTop - padBottom
+    );
+
+    let width = availW;
+    let height = width / SHEET_ASPECT;
+    if (height > availH) {
+      height = availH;
+      width = height * SHEET_ASPECT;
+    }
+
+    return {
+      width: Math.round(width),
+      height: Math.round(height),
+      padTop,
+      padBottom,
+    };
+  }, [
+    stageSize.width,
+    stageSize.height,
+    activeFolderTopY,
+    tabHeight,
+    bottomPeekHeight,
+    hasLowerPeekingFolder,
+    stackTopAllowance,
+  ]);
+
+  // Flip top photo to the very back of the folder's image stack (both left & right)
+  const flipPhoto = useCallback(
+    (step: 1 | -1, sweepDir: -1 | 1, startX = 0, startRotate = 0) => {
+      if (mode !== 'open' || previewSession) return;
+      const total = activePhotos.length;
+      if (total <= 1) return;
+
+      const outgoingPhoto = activePhotos[currentPhotoIndex];
+      const nextIdx = (currentPhotoIndex + step + total) % total;
+
+      const flipId = ++flipSeqRef.current;
+      setFlyingCards((prev) => [
+        ...prev.slice(-1),
+        {
+          flipId,
+          photo: outgoingPhoto,
+          direction: sweepDir,
+          startX,
+          startRotate,
+          sheetWidth: sheetRectDims.width,
+          sheetHeight: sheetRectDims.height,
+          backDepth: total - 1,
+        },
+      ]);
+
+      setPhotoIndexMap((prev) => ({ ...prev, [activeFolder.id]: nextIdx }));
+      setDragPeekDir(0);
+      tactileAudio.playPaperRiffle(nextIdx, 1.05);
+    },
+    [
+      activeFolder.id,
+      activePhotos,
+      currentPhotoIndex,
+      mode,
+      previewSession,
+      sheetRectDims.width,
+      sheetRectDims.height,
+    ]
+  );
+
+  const handleFlyingComplete = useCallback((flipId: number) => {
+    setFlyingCards((prev) => prev.filter((item) => item.flipId !== flipId));
+  }, []);
+
+  // Seamless 2-beat physical folder opening (preserves existing FolderStackApp structure)
+  const selectAndOpenFolder = useCallback(
+    (idx: number) => {
+      if (previewSession) return;
+      clearOpenTimer();
+      setFlyingCards([]);
+      setDragPeekDir(0);
+
+      // Clicking the already-open folder tab folds it shut back to stack
+      if (mode === 'open' && idx === selectedFolderIdx) {
+        tactileAudio.playBinderClose();
+        setMode('peek');
+        openTimerRef.current = window.setTimeout(() => {
+          setMode('stack');
+        }, 280);
+        return;
+      }
+
+      // Switching directly from one open folder to the other
+      if (mode === 'open' && idx !== selectedFolderIdx) {
+        tactileAudio.playBinderClose();
+        setMode('peek');
+        openTimerRef.current = window.setTimeout(() => {
+          setSelectedFolderIdx(idx);
+          tactileAudio.playBinderOpen();
+          openTimerRef.current = window.setTimeout(() => {
+            setMode('open');
+          }, 300);
+        }, 210);
+        return;
+      }
+
+      const wasPeekingSame = mode === 'peek' && idx === selectedFolderIdx;
+      setSelectedFolderIdx(idx);
+      setMode('peek');
+      tactileAudio.playBinderOpen();
+
+      openTimerRef.current = window.setTimeout(
+        () => {
+          setMode('open');
+        },
+        wasPeekingSame ? 40 : 320
+      );
+    },
+    [clearOpenTimer, mode, previewSession, selectedFolderIdx]
+  );
+
+  const peekFolder = useCallback(
+    (idx: number) => {
+      clearOpenTimer();
+      const clamped = Math.max(0, Math.min(folders.length - 1, idx));
+      if (mode === 'peek' && clamped === selectedFolderIdx) return;
+      setSelectedFolderIdx(clamped);
+      setMode('peek');
+      tactileAudio.playBinderScrub(clamped);
+    },
+    [clearOpenTimer, folders.length, mode, selectedFolderIdx]
+  );
+
+  // Keyboard navigation
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (previewSession) return;
+
+      if (e.key === 'Escape') {
+        if (mode === 'open') {
+          clearOpenTimer();
+          tactileAudio.playBinderClose();
+          setMode('peek');
+          openTimerRef.current = window.setTimeout(() => setMode('stack'), 280);
+        } else if (mode === 'peek') {
+          tactileAudio.playBinderClose();
+          setMode('stack');
+        }
+        return;
+      }
+
+      if (mode === 'open') {
+        if (e.key === 'ArrowRight' || e.key === ' ') {
+          e.preventDefault();
+          flipPhoto(1, -1);
+        } else if (e.key === 'ArrowLeft') {
+          e.preventDefault();
+          flipPhoto(-1, 1);
+        } else if (e.key === 'ArrowDown' && selectedFolderIdx < folders.length - 1) {
+          e.preventDefault();
+          selectAndOpenFolder(selectedFolderIdx + 1);
+        } else if (e.key === 'ArrowUp' && selectedFolderIdx > 0) {
+          e.preventDefault();
+          selectAndOpenFolder(selectedFolderIdx - 1);
+        }
+      } else {
+        if (e.key === 'ArrowDown' || e.key === 'ArrowRight') {
+          e.preventDefault();
+          peekFolder(mode === 'stack' ? 0 : selectedFolderIdx + 1);
+        } else if (e.key === 'ArrowUp' || e.key === 'ArrowLeft') {
+          e.preventDefault();
+          peekFolder(mode === 'stack' ? folders.length - 1 : selectedFolderIdx - 1);
+        } else if (e.key === 'Enter' || e.key === ' ') {
+          e.preventDefault();
+          selectAndOpenFolder(selectedFolderIdx);
+        }
+      }
+    };
+
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [
+    clearOpenTimer,
+    flipPhoto,
+    folders.length,
+    mode,
+    peekFolder,
+    previewSession,
+    selectAndOpenFolder,
+    selectedFolderIdx,
+  ]);
+
+  // Horizontal scroll to flip photos in open folder (with macOS trackpad inertia filtering)
+  const handleWheel = (e: React.WheelEvent) => {
+    // Ignore trackpad pinch-zoom (handled by PinchZoomPreview) and ignore while preview is lifted
+    if (e.ctrlKey || previewSession) return;
+
+    const now = Date.now();
+    const ws = wheelStateRef.current;
+
+    if (mode === 'open') {
+      const absX = Math.abs(e.deltaX);
+      const absY = Math.abs(e.deltaY);
+
+      // Respond strictly to horizontal scrolling (left & right)
+      if (absX < 3 || absX < absY * 0.7) return;
+
+      if (now - ws.lastTime > 125) {
+        ws.accumX = 0;
+        ws.inInertiaTail = false;
+      }
+
+      if (ws.inInertiaTail) {
+        // Break out of inertia tail only when a fresh flick spikes upward after cooldown
+        if (absX > ws.lastAbsX + 10 && now > ws.lockedUntil) {
+          ws.inInertiaTail = false;
+          ws.accumX = 0;
+        } else {
+          ws.lastAbsX = absX;
+          ws.lastTime = now;
+          return;
+        }
+      }
+
+      ws.accumX += e.deltaX;
+      ws.lastAbsX = absX;
+      ws.lastTime = now;
+
+      if (Math.abs(ws.accumX) >= 34 && now > ws.lockedUntil) {
+        const scrollingRight = ws.accumX > 0;
+        ws.lockedUntil = now + 320;
+        ws.inInertiaTail = true;
+        ws.accumX = 0;
+
+        if (scrollingRight) {
+          // Two-finger swipe left (deltaX > 0): next photo, card sweeps LEFT to back of stack
+          flipPhoto(1, -1);
+        } else {
+          // Two-finger swipe right (deltaX < 0): prev photo, card sweeps RIGHT to back of stack
+          flipPhoto(-1, 1);
+        }
+      }
+      return;
+    }
+
+    // Closed cabinet: vertical scroll riffles between ALL DAY and TRAIN
+    if (now < ws.closedLockUntil) return;
+    const delta = Math.abs(e.deltaY) >= Math.abs(e.deltaX) ? e.deltaY : e.deltaX;
+    if (Math.abs(delta) > 18) {
+      ws.closedLockUntil = now + 260;
+      if (mode === 'stack') {
+        peekFolder(delta > 0 ? 0 : folders.length - 1);
+      } else {
+        const next = selectedFolderIdx + (delta > 0 ? 1 : -1);
+        if (next >= 0 && next < folders.length) {
+          peekFolder(next);
+        } else if (next >= folders.length) {
+          setMode('stack');
+          tactileAudio.playBinderScrub(folders.length - 1);
+        }
+      }
+    }
+  };
+
+  // Provide exact stationary home bounding rect for the active sheet to PinchZoomPreview
+  const getActivePreviewTarget = useCallback((): PreviewSession | null => {
+    const slotEl = deckSlotRef.current ?? activeSheetRef.current;
+    if (mode !== 'open' || !slotEl || !currentPhoto) return null;
+    const rect = slotEl.getBoundingClientRect();
+    if (rect.width <= 0 || rect.height <= 0) return null;
+    return {
+      photoId: currentPhoto.id,
+      src: currentPhoto.src,
+      homeRect: {
+        left: rect.left,
+        top: rect.top,
+        width: rect.width,
+        height: rect.height,
+      },
+    };
+  }, [mode, currentPhoto]);
+
+  // Folder vertical positioning: keeps earlier SVG tab labels 100% unobstructed when a front folder opens
+  const getFolderTargetY = (idx: number): number => {
+    if (mode === 'stack') {
+      const base = idx * stackStep;
+      if (hoveredFolderIdx !== null && idx > hoveredFolderIdx) {
+        return base + 20;
+      }
+      return base;
+    }
+
+    if (idx <= selectedFolderIdx) {
+      return idx * stackStep;
+    }
+    const frontOffset = idx - selectedFolderIdx - 1;
+    return stageSize.height - bottomPeekHeight + frontOffset * 3;
+  };
+
+  // Compute circular stack order for the currently active folder
+  // When dragging right, stage the previous card directly underneath at depth 1
+  const orderedStack = useMemo(() => {
+    const total = activePhotos.length;
+    const result: Array<{ photo: LookbookPhoto; depth: number }> = [];
+    const stepSign = dragPeekDir === 1 ? -1 : 1;
+    for (let depth = 0; depth < total; depth++) {
+      const idx = (currentPhotoIndex + depth * stepSign + total) % total;
+      result.push({ photo: activePhotos[idx], depth });
+    }
+    return result;
+  }, [activePhotos, currentPhotoIndex, dragPeekDir]);
+
+  const flyingPhotoIds = useMemo(
+    () => new Set(flyingCards.map((c) => c.photo.id)),
+    [flyingCards]
+  );
+
+  return (
+    <div
+      onWheel={handleWheel}
+      className="relative w-full h-full bg-white px-3 pt-3 pb-0 sm:px-4 sm:pt-4 sm:pb-0 overflow-hidden select-none"
+    >
+      {/* Full-bleed physical folder cabinet stage */}
+      <div
+        ref={stageRef}
+        className="relative w-full h-full overflow-hidden"
+        style={{ perspective: 1800 }}
+      >
+        {folders.map((folder, idx) => {
+          const isSelected = mode !== 'stack' && idx === selectedFolderIdx;
+          const isDroppedBottom = mode !== 'stack' && idx > selectedFolderIdx;
+          const isFlapOpen = mode === 'open' && isSelected;
+          const targetY = getFolderTargetY(idx);
+          const zIndex = isDroppedBottom ? 50 + idx : 10 + idx;
+
+          return (
+            <motion.div
+              key={folder.id}
+              initial={false}
+              animate={{ y: targetY }}
+              transition={{
+                type: 'spring',
+                stiffness: 340,
+                damping: 34,
+                mass: 0.9,
+              }}
+              style={{
+                zIndex,
+                height: stageSize.height,
+              }}
+              className="absolute inset-x-0 top-0 pointer-events-none"
+            >
+              {/* EXACT ATTACHED SVG TAB HEADER (Group 118.svg / Group 119.svg) */}
+              <svg
+                viewBox={`0 0 ${folder.viewBoxWidth} ${folder.tabHeight}`}
+                preserveAspectRatio="none"
+                style={{ height: tabHeight }}
+                className="block w-full pointer-events-none select-none"
+              >
+                <g
+                  role="button"
+                  tabIndex={0}
+                  aria-label={folder.name}
+                  onMouseEnter={() => {
+                    if (mode === 'stack' && hoveredFolderIdx !== idx) {
+                      setHoveredFolderIdx(idx);
+                      tactileAudio.playBinderScrub(idx);
+                    }
+                  }}
+                  onMouseLeave={() => {
+                    if (mode === 'stack') setHoveredFolderIdx(null);
+                  }}
+                  onClick={() => selectAndOpenFolder(idx)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter' || e.key === ' ') {
+                      e.preventDefault();
+                      selectAndOpenFolder(idx);
+                    }
+                  }}
+                  className="pointer-events-auto cursor-pointer outline-none"
+                >
+                  <rect
+                    x={folder.tabX}
+                    y={0}
+                    width={folder.tabWidth}
+                    height={folder.tabHeight}
+                    fill={folder.color}
+                  />
+                  <path d={folder.labelPath} fill="#000000" />
+                </g>
+              </svg>
+
+              {/* SOLID COLORED FOLDER BODY (aligned seamlessly below SVG tab) */}
+              <div
+                style={{
+                  top: tabHeight - 1,
+                  height: Math.max(
+                    200,
+                    stageSize.height - (isSelected ? activeFolderTopY : 0) - tabHeight + 4
+                  ),
+                  backgroundColor: folder.color,
+                }}
+                onClick={() => {
+                  if (mode === 'stack' || (mode === 'peek' && isSelected)) {
+                    selectAndOpenFolder(idx);
+                  }
+                }}
+                className={`pointer-events-auto absolute inset-x-0 folder-drop-shadow overflow-hidden ${
+                  mode === 'stack' || (mode === 'peek' && isSelected) ? 'cursor-pointer' : ''
+                }`}
+              >
+                {/* PHOTO STACK INSIDE SELECTED FOLDER */}
+                {isSelected && (
+                  <motion.div
+                    initial={false}
+                    animate={{
+                      opacity: 1,
+                      y: isFlapOpen ? 0 : 18,
+                    }}
+                    transition={{
+                      type: 'spring',
+                      stiffness: 340,
+                      damping: 32,
+                    }}
+                    style={{
+                      paddingTop: sheetRectDims.padTop,
+                      paddingBottom: sheetRectDims.padBottom,
+                    }}
+                    className="relative w-full h-full flex items-center justify-center overflow-hidden"
+                  >
+                    {/* Subtle paper-stack edge rim during peek beat, fades away cleanly when open */}
+                    <motion.div
+                      initial={false}
+                      animate={{
+                        opacity: isFlapOpen ? 0 : 1,
+                        height: isFlapOpen ? 0 : 16,
+                      }}
+                      transition={{ duration: 0.28, ease: [0.22, 1, 0.36, 1] }}
+                      className="absolute top-0 inset-x-[14px] paper-stack-rim pointer-events-none"
+                    />
+
+                    {/* CENTERED 1440:1024 PHOTO DECK */}
+                    <div
+                      ref={deckSlotRef}
+                      style={{
+                        width: sheetRectDims.width,
+                        height: sheetRectDims.height,
+                      }}
+                      className="relative flex items-center justify-center"
+                    >
+                      {/* Flying cards sweeping out left/right and tucking behind the stack */}
+                      {flyingCards.map((card) => (
+                        <FlyingDeckCard
+                          key={card.flipId}
+                          card={card}
+                          sheetWidth={sheetRectDims.width}
+                          sheetHeight={sheetRectDims.height}
+                          onComplete={handleFlyingComplete}
+                        />
+                      ))}
+
+                      {/* Buried static stack layers (rendered back-to-front, depth 4 -> 1) */}
+                      {[...orderedStack]
+                        .filter(({ depth }) => depth > 0)
+                        .reverse()
+                        .map(({ photo, depth }) => {
+                          const isHiddenByFlight = flyingPhotoIds.has(photo.id);
+                          const baseScale = 1 - depth * STACK_SCALE_STEP;
+                          const baseY = getStackCardY(depth, sheetRectDims.height);
+                          const stackZ = 25 - depth;
+
+                          return (
+                            <motion.div
+                              key={photo.id}
+                              style={{
+                                width: sheetRectDims.width,
+                                height: sheetRectDims.height,
+                                zIndex: stackZ,
+                                scale: depth === 1 ? nextScaleFromDrag : baseScale,
+                                opacity: isHiddenByFlight ? 0 : 1,
+                              }}
+                              initial={false}
+                              animate={{
+                                y: baseY,
+                                ...(depth !== 1 ? { scale: baseScale } : {}),
+                              }}
+                              transition={{
+                                type: 'spring',
+                                stiffness: 340,
+                                damping: 32,
+                              }}
+                              className="absolute bg-white overflow-hidden pointer-events-none shadow-[0_2px_10px_rgba(0,0,0,0.12)]"
+                            >
+                              <img
+                                src={photo.src}
+                                alt=""
+                                draggable={false}
+                                className="w-full h-full object-contain block pointer-events-none select-none"
+                              />
+                              <div
+                                className="absolute inset-0 pointer-events-none bg-black"
+                                style={{ opacity: Math.min(0.12, depth * 0.025) }}
+                              />
+                            </motion.div>
+                          );
+                        })}
+
+                      {/* Active draggable top sheet (depth 0) */}
+                      {currentPhoto && (
+                        <ActiveTopSheet
+                          key={`${activeFolder.id}-${currentPhoto.id}`}
+                          photo={currentPhoto}
+                          sheetWidth={sheetRectDims.width}
+                          sheetHeight={sheetRectDims.height}
+                          canDrag={isFlapOpen && !previewSession && !isMultiTouch}
+                          isLiftedInPreview={
+                            previewSession !== null && previewSession.photoId === currentPhoto.id
+                          }
+                          sheetRef={activeSheetRef}
+                          sharedDragAbs={sharedDragAbs}
+                          onDragPeekDir={setDragPeekDir}
+                          onSwipeCommit={flipPhoto}
+                        />
+                      )}
+                    </div>
+                  </motion.div>
+                )}
+
+                {/* UNFOLDING 3D FRONT COVER FLAP OF THE SELECTED FOLDER */}
+                {isSelected && (
+                  <motion.div
+                    initial={false}
+                    animate={{
+                      rotateX: isFlapOpen ? -102 : 0,
+                      y: isFlapOpen ? 48 : 0,
+                      opacity: isFlapOpen ? 0 : 1,
+                    }}
+                    transition={{
+                      duration: isFlapOpen ? 0.54 : 0.32,
+                      ease: isFlapOpen ? [0.22, 1, 0.36, 1] : [0.4, 0, 0.2, 1],
+                    }}
+                    style={{
+                      top: 32,
+                      backgroundColor: folder.color,
+                      transformOrigin: 'bottom center',
+                      transformStyle: 'preserve-3d',
+                      pointerEvents: isFlapOpen ? 'none' : 'auto',
+                    }}
+                    className="absolute inset-x-0 bottom-0 z-40 front-flap-shadow"
+                  >
+                    <div className="w-full h-[2px] bg-white/30" />
+                  </motion.div>
+                )}
+              </div>
+            </motion.div>
+          );
+        })}
+      </div>
+
+      {/* Zero-chrome pinch-to-zoom top-layer preview */}
+      <PinchZoomPreview
+        enabled={mode === 'open'}
+        getActiveTarget={getActivePreviewTarget}
+        session={previewSession}
+        onSessionChange={setPreviewSession}
+      />
+    </div>
+  );
+};
