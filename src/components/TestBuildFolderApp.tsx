@@ -1104,7 +1104,7 @@ export const TestBuildFolderApp: React.FC<TestBuildFolderAppProps> = ({ folders 
                                         width: qrW,
                                         height: qrH,
                                       }}
-                                      className="pointer-events-auto shrink-0 p-0 border-0 bg-white shadow-[0_2px_8px_rgba(0,0,0,0.16)] cursor-zoom-in outline-none focus-visible:ring-2 focus-visible:ring-black/70"
+                                      className="pointer-events-auto shrink-0 p-0 border-0 bg-white cursor-zoom-in outline-none focus-visible:ring-2 focus-visible:ring-black/70"
                                     >
                                       <img
                                         src={qr.src}

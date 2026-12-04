@@ -71,7 +71,7 @@ export const QrLightbox: React.FC<QrLightboxProps> = ({
             animate={{ scale: 1, opacity: 1 }}
             exit={{ scale: 0.9, opacity: 0 }}
             transition={{ type: 'spring', stiffness: 360, damping: 30, mass: 0.8 }}
-            className="relative bg-white p-3 shadow-[0_28px_72px_rgba(0,0,0,0.36),0_6px_18px_rgba(0,0,0,0.16)]"
+            className="relative bg-white p-3"
             style={{ width: 'min(300px, 68vw)' }}
           >
             <img
