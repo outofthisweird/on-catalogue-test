@@ -6,7 +6,6 @@ import {
   DetailCropArtwork,
   HeroBleedArtwork,
 } from './EditorialVisuals';
-import { tactileAudio } from '../utils/tactileAudio';
 
 interface PureSheetCanvasProps {
   sheet: ZineSheet;
@@ -31,14 +30,12 @@ export const PureSheetCanvas: React.FC<PureSheetCanvasProps> = ({
   const handleModelClick = (e: React.MouseEvent) => {
     e.stopPropagation();
     if (colorways.length <= 1) return;
-    tactileAudio.playColorSwitch();
     setPulseKey((k) => k + 1);
     onCycleColorway();
   };
 
   const handleDetailClick = (e: React.MouseEvent, detail: DetailCrop) => {
     e.stopPropagation();
-    tactileAudio.playPhotoInspect(true);
     onInspectDetail(detail, activeColorway);
   };
 

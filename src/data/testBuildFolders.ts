@@ -10,10 +10,21 @@ export interface CutoutPhoto {
   label?: string;
 }
 
+export interface QrCodeItem {
+  id: string;
+  src: string;
+  label: string;
+  /** Subtle sticker tilt in degrees (matches Figma layout) */
+  rotation?: number;
+  /** Subtle horizontal stagger offset in 1400px design units */
+  offsetX?: number;
+}
+
 export interface LookbookPhoto {
   id: string;
   src: string;
   cutouts?: CutoutPhoto[];
+  qrCodes?: QrCodeItem[];
 }
 
 export interface TestBuildFolder {
@@ -87,6 +98,43 @@ export const TEST_BUILD_FOLDERS: TestBuildFolder[] = [
             label: 'Cloudmuse (Midnight | Indigo)',
           },
         ],
+        qrCodes: [
+          {
+            id: 'ad17-qr-shoes',
+            src: assetUrl('assets/qr/ad17-shoes.png'),
+            label: '신발',
+            rotation: -6.4,
+            offsetX: -4,
+          },
+          {
+            id: 'ad17-qr-hoodie',
+            src: assetUrl('assets/qr/ad17-hoodie.png'),
+            label: '후드집업',
+            rotation: 3.9,
+            offsetX: 6,
+          },
+          {
+            id: 'ad17-qr-tshirt',
+            src: assetUrl('assets/qr/ad17-tshirt.png'),
+            label: '티셔츠',
+            rotation: -2.8,
+            offsetX: -2,
+          },
+          {
+            id: 'ad17-qr-pants',
+            src: assetUrl('assets/qr/ad17-pants.png'),
+            label: '바지',
+            rotation: 4.9,
+            offsetX: 3,
+          },
+          {
+            id: 'ad17-qr-bag',
+            src: assetUrl('assets/qr/ad17-bag.png'),
+            label: '가방',
+            rotation: -5.2,
+            offsetX: -3,
+          },
+        ],
       },
       {
         id: 'ad-18',
@@ -129,6 +177,36 @@ export const TEST_BUILD_FOLDERS: TestBuildFolder[] = [
             label: 'ALL DAY 18.W full editorial',
           },
         ],
+        qrCodes: [
+          {
+            id: 'ad18-qr-shoes',
+            src: assetUrl('assets/qr/ad18-shoes.png'),
+            label: '신발',
+            rotation: -5.6,
+            offsetX: -3,
+          },
+          {
+            id: 'ad18-qr-quarter-zip',
+            src: assetUrl('assets/qr/ad18-quarter-zip.png'),
+            label: '1/4집업',
+            rotation: 4.1,
+            offsetX: 5,
+          },
+          {
+            id: 'ad18-qr-jacket',
+            src: assetUrl('assets/qr/ad18-jacket.png'),
+            label: '자켓',
+            rotation: -3.2,
+            offsetX: -2,
+          },
+          {
+            id: 'ad18-qr-pants',
+            src: assetUrl('assets/qr/ad18-pants.png'),
+            label: '바지',
+            rotation: 4.8,
+            offsetX: 4,
+          },
+        ],
       },
       {
         id: 'ad-19',
@@ -151,6 +229,22 @@ export const TEST_BUILD_FOLDERS: TestBuildFolder[] = [
             width: 390,
             height: 218,
             label: 'THE ROGER Clubhouse Pro 2 (Wash | Brook)',
+          },
+        ],
+        qrCodes: [
+          {
+            id: 'ad19-qr-shoes',
+            src: assetUrl('assets/qr/ad19-shoes.png'),
+            label: '신발',
+            rotation: -5.4,
+            offsetX: -3,
+          },
+          {
+            id: 'ad19-qr-tshirt',
+            src: assetUrl('assets/qr/ad19-tshirt.png'),
+            label: '티셔츠',
+            rotation: 4.2,
+            offsetX: 5,
           },
         ],
       },
@@ -184,6 +278,36 @@ export const TEST_BUILD_FOLDERS: TestBuildFolder[] = [
             width: 265,
             height: 316,
             label: 'Cloudtilt Moon (Dustrose | Dustrose)',
+          },
+        ],
+        qrCodes: [
+          {
+            id: 'ad20-qr-shoes',
+            src: assetUrl('assets/qr/ad20-shoes.png'),
+            label: '신발',
+            rotation: -6.0,
+            offsetX: -4,
+          },
+          {
+            id: 'ad20-qr-pants',
+            src: assetUrl('assets/qr/ad20-pants.png'),
+            label: '바지',
+            rotation: 3.7,
+            offsetX: 5,
+          },
+          {
+            id: 'ad20-qr-leggings',
+            src: assetUrl('assets/qr/ad20-leggings.png'),
+            label: '레깅스',
+            rotation: -3.4,
+            offsetX: -2,
+          },
+          {
+            id: 'ad20-qr-headband',
+            src: assetUrl('assets/qr/ad20-headband.png'),
+            label: '헤어밴드',
+            rotation: 4.6,
+            offsetX: 3,
           },
         ],
       },

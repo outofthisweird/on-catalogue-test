@@ -9,7 +9,6 @@ import {
 import type { ColorwayVariant, DetailCrop, FolderBinder } from '../data/binders';
 import { PureSheetCanvas } from './PureSheetCanvas';
 import { DetailCropArtwork } from './EditorialVisuals';
-import { tactileAudio } from '../utils/tactileAudio';
 
 interface FolderStackAppProps {
   folders: FolderBinder[];
@@ -65,13 +64,12 @@ export const FolderStackApp: React.FC<FolderStackAppProps> = ({ folders }) => {
   const currentSheet = activeFolder.sheets[currentSheetIndex] ?? activeFolder.sheets[0];
 
   const goToSheet = useCallback(
-    (nextIdx: number, riffleIntensity = 1) => {
+    (nextIdx: number, _riffleIntensity = 1) => {
       const clamped = Math.max(0, Math.min(activeFolder.sheets.length - 1, nextIdx));
       if (clamped === currentSheetIndex) return;
       setSheetDirection(clamped > currentSheetIndex ? 1 : -1);
       setSheetIndexMap((prev) => ({ ...prev, [activeFolder.id]: clamped }));
       setInspected(null);
-      tactileAudio.playPaperRiffle(clamped, riffleIntensity);
     },
     [activeFolder.id, activeFolder.sheets.length, currentSheetIndex]
   );
@@ -84,7 +82,6 @@ export const FolderStackApp: React.FC<FolderStackAppProps> = ({ folders }) => {
 
       // Clicking the already-open folder tab folds it shut back to Image 1
       if (mode === 'open' && idx === selectedFolderIdx) {
-        tactileAudio.playBinderClose();
         setMode('peek');
         openTimerRef.current = window.setTimeout(() => {
           setMode('stack');
@@ -94,11 +91,9 @@ export const FolderStackApp: React.FC<FolderStackAppProps> = ({ folders }) => {
 
       // If switching from another open folder: fold current flap briefly, sweep to new folder, unfold!
       if (mode === 'open' && idx !== selectedFolderIdx) {
-        tactileAudio.playBinderClose();
         setMode('peek');
         openTimerRef.current = window.setTimeout(() => {
           setSelectedFolderIdx(idx);
-          tactileAudio.playBinderOpen();
           openTimerRef.current = window.setTimeout(() => {
             setMode('open');
           }, 300);
@@ -110,7 +105,6 @@ export const FolderStackApp: React.FC<FolderStackAppProps> = ({ folders }) => {
       const wasPeekingSame = mode === 'peek' && idx === selectedFolderIdx;
       setSelectedFolderIdx(idx);
       setMode('peek');
-      tactileAudio.playBinderOpen();
 
       openTimerRef.current = window.setTimeout(
         () => {
@@ -130,7 +124,6 @@ export const FolderStackApp: React.FC<FolderStackAppProps> = ({ folders }) => {
       if (mode === 'peek' && clamped === selectedFolderIdx) return;
       setSelectedFolderIdx(clamped);
       setMode('peek');
-      tactileAudio.playBinderScrub(clamped);
     },
     [folders.length, mode, selectedFolderIdx]
   );
@@ -140,15 +133,12 @@ export const FolderStackApp: React.FC<FolderStackAppProps> = ({ folders }) => {
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
         if (inspected) {
-          tactileAudio.playPhotoInspect(false);
           setInspected(null);
         } else if (mode === 'open') {
           clearOpenTimer();
-          tactileAudio.playBinderClose();
           setMode('peek');
           openTimerRef.current = window.setTimeout(() => setMode('stack'), 280);
         } else if (mode === 'peek') {
-          tactileAudio.playBinderClose();
           setMode('stack');
         }
         return;
@@ -221,7 +211,6 @@ export const FolderStackApp: React.FC<FolderStackAppProps> = ({ folders }) => {
             peekFolder(next);
           } else if (next >= folders.length) {
             setMode('stack');
-            tactileAudio.playBinderScrub(folders.length - 1);
           }
         }
       }
@@ -331,7 +320,6 @@ export const FolderStackApp: React.FC<FolderStackAppProps> = ({ folders }) => {
                 onMouseEnter={() => {
                   if (mode === 'stack' && hoveredFolderIdx !== idx) {
                     setHoveredFolderIdx(idx);
-                    tactileAudio.playBinderScrub(idx);
                   }
                 }}
                 onMouseLeave={() => {
@@ -542,7 +530,6 @@ export const FolderStackApp: React.FC<FolderStackAppProps> = ({ folders }) => {
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
             onClick={() => {
-              tactileAudio.playPhotoInspect(false);
               setInspected(null);
             }}
             className="fixed inset-0 z-[100] bg-black/35 backdrop-blur-[2px] flex items-center justify-center p-8 cursor-zoom-out"

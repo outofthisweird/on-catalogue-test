@@ -1,7 +1,6 @@
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { motion } from 'framer-motion';
 import type { CutoutPhoto } from '../data/testBuildFolders';
-import { tactileAudio } from '../utils/tactileAudio';
 
 export interface RectBox {
   left: number;
@@ -133,7 +132,6 @@ export const CutoutLightbox: React.FC<CutoutLightboxProps> = ({
     const liveOrigin = getOriginRect(session.cutout.id) ?? session.originRect;
     setExitDelta(computeFlipDelta(liveOrigin, targetRect));
     setIsClosing(true);
-    tactileAudio.playPhotoInspect(false);
 
     if (closeTimerRef.current !== null) {
       window.clearTimeout(closeTimerRef.current);
@@ -169,7 +167,6 @@ export const CutoutLightbox: React.FC<CutoutLightboxProps> = ({
         if (curIdx === -1) return;
         const step = e.key === 'ArrowRight' ? 1 : -1;
         const nextCutout = sorted[(curIdx + step + sorted.length) % sorted.length];
-        tactileAudio.playPhotoInspect(true);
         onSelectCutout(nextCutout);
       }
     };

@@ -1,5 +1,4 @@
 import React, { useCallback, useEffect, useLayoutEffect, useRef } from 'react';
-import { tactileAudio } from '../utils/tactileAudio';
 
 export interface PreviewSession {
   photoId: string;
@@ -182,7 +181,6 @@ export const PinchZoomPreview: React.FC<PinchZoomPreviewProps> = ({
     isDockingRef.current = true;
     transformRef.current = { scale: 1, tx: 0, ty: 0 };
     applyDOMTransform(true);
-    tactileAudio.playPhotoInspect(false);
 
     dockTimerRef.current = window.setTimeout(() => {
       isDockingRef.current = false;
@@ -204,7 +202,6 @@ export const PinchZoomPreview: React.FC<PinchZoomPreviewProps> = ({
     transformRef.current = { scale: 1, tx: 0, ty: 0 };
     sessionRef.current = target;
     onSessionChangeRef.current(target);
-    tactileAudio.playPhotoInspect(true);
     return target;
   }, [cancelDocking]);
 

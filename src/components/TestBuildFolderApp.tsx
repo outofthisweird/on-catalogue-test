@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
+  AnimatePresence,
   motion,
   useAnimationControls,
   useMotionValue,
@@ -7,14 +8,19 @@ import {
   type MotionValue,
   type PanInfo,
 } from 'framer-motion';
-import type { CutoutPhoto, LookbookPhoto, TestBuildFolder } from '../data/testBuildFolders';
+import type {
+  CutoutPhoto,
+  LookbookPhoto,
+  QrCodeItem,
+  TestBuildFolder,
+} from '../data/testBuildFolders';
 import { PinchZoomPreview, type PreviewSession } from './PinchZoomPreview';
 import {
   CutoutLightbox,
   type CutoutLightboxSession,
   type RectBox,
 } from './CutoutLightbox';
-import { tactileAudio } from '../utils/tactileAudio';
+import { QrLightbox, type QrLightboxSession } from './QrLightbox';
 
 interface TestBuildFolderAppProps {
   folders: TestBuildFolder[];
@@ -33,6 +39,7 @@ interface FlyingCardState {
   backDepth: number;
 }
 
+const IPAD_LANDSCAPE_ASPECT = 4 / 3;
 const SHEET_DESIGN_W = 1440;
 const SHEET_DESIGN_H = 1024;
 const SHEET_ASPECT = SHEET_DESIGN_W / SHEET_DESIGN_H;
@@ -346,11 +353,14 @@ export const TestBuildFolderApp: React.FC<TestBuildFolderAppProps> = ({ folders 
   const [previewSession, setPreviewSession] = useState<PreviewSession | null>(null);
   // Single-click rectangular cutout centered lightbox session
   const [cutoutSession, setCutoutSession] = useState<CutoutLightboxSession | null>(null);
+  // Single-click QR sticker enlarged scan lightbox session
+  const [qrSession, setQrSession] = useState<QrLightboxSession | null>(null);
 
+  const viewportRef = useRef<HTMLDivElement>(null);
   const stageRef = useRef<HTMLDivElement>(null);
   const deckSlotRef = useRef<HTMLDivElement>(null);
   const activeSheetRef = useRef<HTMLDivElement>(null);
-  const [stageSize, setStageSize] = useState({ width: 1400, height: 870 });
+  const [stageSize, setStageSize] = useState({ width: 1024, height: 768 });
 
   const openTimerRef = useRef<number | null>(null);
   const flipSeqRef = useRef(0);
@@ -389,6 +399,10 @@ export const TestBuildFolderApp: React.FC<TestBuildFolderAppProps> = ({ folders 
             const img = new Image();
             img.src = cutout.src;
           });
+          photo.qrCodes?.forEach((qr) => {
+            const img = new Image();
+            img.src = qr.src;
+          });
         });
       });
     }, 450);
@@ -396,15 +410,25 @@ export const TestBuildFolderApp: React.FC<TestBuildFolderAppProps> = ({ folders 
     return () => window.clearTimeout(timer);
   }, [folders]);
 
-  // Track stage size for exact 1:1 SVG folder geometry and sheet framing
+  // Fit stage to fixed iPad landscape aspect ratio (4:3) with transparent letterbox margins
   useEffect(() => {
-    const el = stageRef.current;
+    const el = viewportRef.current;
     if (!el) return;
 
     const update = () => {
+      const availW = el.clientWidth || 1024;
+      const availH = el.clientHeight || 768;
+
+      let width = availW;
+      let height = width / IPAD_LANDSCAPE_ASPECT;
+      if (height > availH) {
+        height = availH;
+        width = height * IPAD_LANDSCAPE_ASPECT;
+      }
+
       setStageSize({
-        width: el.clientWidth || 1400,
-        height: el.clientHeight || 870,
+        width: Math.max(1, Math.floor(width)),
+        height: Math.max(1, Math.floor(height)),
       });
     };
     update();
@@ -451,26 +475,30 @@ export const TestBuildFolderApp: React.FC<TestBuildFolderAppProps> = ({ folders 
   const currentPhotoIndex = photoIndexMap[activeFolder.id] ?? 0;
   const currentPhoto = activePhotos[currentPhotoIndex] ?? activePhotos[0];
 
-  // Exact SVG-derived dimensions (70 / 1400 = 0.05)
-  const tabHeight = Math.max(36, Math.round((stageSize.width * 70) / 1400));
-  const stackStep = Math.max(32, Math.round(tabHeight * 0.62));
-  const bottomPeekHeight = Math.max(36, Math.round(tabHeight * 0.62));
+  // Exact proportional SVG-derived dimensions (70 / 1400 = 0.05) — never stretched across viewports
+  const tabHeight = (stageSize.width * 70) / 1400;
+  const stackStep = tabHeight * 0.62;
+  const bottomPeekHeight = tabHeight * 0.62;
+  const hoverOffset = Math.max(6, Math.round(tabHeight * 0.35));
 
   // Compute maximal 1440:1024 sheet dimensions that fit cleanly inside the open folder
   const hasLowerPeekingFolder = selectedFolderIdx < folders.length - 1;
   const activeFolderTopY = selectedFolderIdx * stackStep;
   const stackTopAllowance = Math.ceil((activePhotos.length - 1) * STACK_PEEK_PX);
+  const hasQrCodesInFolder = activePhotos.some((p) => (p.qrCodes?.length ?? 0) > 0);
 
   const sheetRectDims = useMemo(() => {
-    const padX = Math.max(14, Math.round(stageSize.width * 0.015));
-    const padTop = stackTopAllowance + Math.max(12, Math.round(stageSize.height * 0.018));
+    const padX = hasQrCodesInFolder
+      ? Math.max(44, Math.round(stageSize.width * 0.1))
+      : Math.max(6, Math.round(stageSize.width * 0.015));
+    const padTop = stackTopAllowance + Math.max(6, Math.round(stageSize.height * 0.018));
     const padBottom =
       (hasLowerPeekingFolder ? bottomPeekHeight : 0) +
-      Math.max(14, Math.round(stageSize.height * 0.018));
+      Math.max(6, Math.round(stageSize.height * 0.018));
 
-    const availW = Math.max(200, stageSize.width - padX * 2);
+    const availW = Math.max(80, stageSize.width - padX * 2);
     const availH = Math.max(
-      160,
+      60,
       stageSize.height - activeFolderTopY - tabHeight - padTop - padBottom
     );
 
@@ -481,11 +509,15 @@ export const TestBuildFolderApp: React.FC<TestBuildFolderAppProps> = ({ folders 
       width = height * SHEET_ASPECT;
     }
 
+    const roundedWidth = Math.round(width);
+    const roundedHeight = Math.round(height);
+
     return {
-      width: Math.round(width),
-      height: Math.round(height),
+      width: roundedWidth,
+      height: roundedHeight,
       padTop,
       padBottom,
+      leftMargin: Math.max(0, (stageSize.width - roundedWidth) / 2),
     };
   }, [
     stageSize.width,
@@ -494,13 +526,14 @@ export const TestBuildFolderApp: React.FC<TestBuildFolderAppProps> = ({ folders 
     tabHeight,
     bottomPeekHeight,
     hasLowerPeekingFolder,
+    hasQrCodesInFolder,
     stackTopAllowance,
   ]);
 
   // Flip top photo to the very back of the folder's image stack (both left & right)
   const flipPhoto = useCallback(
     (step: 1 | -1, sweepDir: -1 | 1, startX = 0, startRotate = 0) => {
-      if (mode !== 'open' || previewSession || cutoutSession) return;
+      if (mode !== 'open' || previewSession || cutoutSession || qrSession) return;
       const total = activePhotos.length;
       if (total <= 1) return;
 
@@ -524,7 +557,6 @@ export const TestBuildFolderApp: React.FC<TestBuildFolderAppProps> = ({ folders 
 
       setPhotoIndexMap((prev) => ({ ...prev, [activeFolder.id]: nextIdx }));
       setDragPeekDir(0);
-      tactileAudio.playPaperRiffle(nextIdx, 1.05);
     },
     [
       activeFolder.id,
@@ -533,6 +565,7 @@ export const TestBuildFolderApp: React.FC<TestBuildFolderAppProps> = ({ folders 
       cutoutSession,
       mode,
       previewSession,
+      qrSession,
       sheetRectDims.width,
       sheetRectDims.height,
     ]
@@ -545,14 +578,13 @@ export const TestBuildFolderApp: React.FC<TestBuildFolderAppProps> = ({ folders 
   // Seamless 2-beat physical folder opening (preserves existing FolderStackApp structure)
   const selectAndOpenFolder = useCallback(
     (idx: number) => {
-      if (previewSession || cutoutSession) return;
+      if (previewSession || cutoutSession || qrSession) return;
       clearOpenTimer();
       setFlyingCards([]);
       setDragPeekDir(0);
 
       // Clicking the already-open folder tab folds it shut back to stack
       if (mode === 'open' && idx === selectedFolderIdx) {
-        tactileAudio.playBinderClose();
         setMode('peek');
         openTimerRef.current = window.setTimeout(() => {
           setMode('stack');
@@ -562,11 +594,9 @@ export const TestBuildFolderApp: React.FC<TestBuildFolderAppProps> = ({ folders 
 
       // Switching directly from one open folder to the other
       if (mode === 'open' && idx !== selectedFolderIdx) {
-        tactileAudio.playBinderClose();
         setMode('peek');
         openTimerRef.current = window.setTimeout(() => {
           setSelectedFolderIdx(idx);
-          tactileAudio.playBinderOpen();
           openTimerRef.current = window.setTimeout(() => {
             setMode('open');
           }, 300);
@@ -577,7 +607,6 @@ export const TestBuildFolderApp: React.FC<TestBuildFolderAppProps> = ({ folders 
       const wasPeekingSame = mode === 'peek' && idx === selectedFolderIdx;
       setSelectedFolderIdx(idx);
       setMode('peek');
-      tactileAudio.playBinderOpen();
 
       openTimerRef.current = window.setTimeout(
         () => {
@@ -586,7 +615,7 @@ export const TestBuildFolderApp: React.FC<TestBuildFolderAppProps> = ({ folders 
         wasPeekingSame ? 40 : 320
       );
     },
-    [clearOpenTimer, cutoutSession, mode, previewSession, selectedFolderIdx]
+    [clearOpenTimer, cutoutSession, mode, previewSession, qrSession, selectedFolderIdx]
   );
 
   const peekFolder = useCallback(
@@ -596,7 +625,6 @@ export const TestBuildFolderApp: React.FC<TestBuildFolderAppProps> = ({ folders 
       if (mode === 'peek' && clamped === selectedFolderIdx) return;
       setSelectedFolderIdx(clamped);
       setMode('peek');
-      tactileAudio.playBinderScrub(clamped);
     },
     [clearOpenTimer, folders.length, mode, selectedFolderIdx]
   );
@@ -604,16 +632,14 @@ export const TestBuildFolderApp: React.FC<TestBuildFolderAppProps> = ({ folders 
   // Keyboard navigation
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
-      if (previewSession || cutoutSession) return;
+      if (previewSession || cutoutSession || qrSession) return;
 
       if (e.key === 'Escape') {
         if (mode === 'open') {
           clearOpenTimer();
-          tactileAudio.playBinderClose();
           setMode('peek');
           openTimerRef.current = window.setTimeout(() => setMode('stack'), 280);
         } else if (mode === 'peek') {
-          tactileAudio.playBinderClose();
           setMode('stack');
         }
         return;
@@ -657,14 +683,15 @@ export const TestBuildFolderApp: React.FC<TestBuildFolderAppProps> = ({ folders 
     mode,
     peekFolder,
     previewSession,
+    qrSession,
     selectAndOpenFolder,
     selectedFolderIdx,
   ]);
 
   // Horizontal scroll to flip photos in open folder (with macOS trackpad inertia filtering)
   const handleWheel = (e: React.WheelEvent) => {
-    // Ignore trackpad pinch-zoom (handled by PinchZoomPreview) and ignore while preview or cutout lightbox is open
-    if (e.ctrlKey || previewSession || cutoutSession) return;
+    // Ignore trackpad pinch-zoom (handled by PinchZoomPreview) and ignore while preview, cutout, or QR lightbox is open
+    if (e.ctrlKey || previewSession || cutoutSession || qrSession) return;
 
     const now = Date.now();
     const ws = wheelStateRef.current;
@@ -727,18 +754,20 @@ export const TestBuildFolderApp: React.FC<TestBuildFolderAppProps> = ({ folders 
           peekFolder(next);
         } else if (next >= folders.length) {
           setMode('stack');
-          tactileAudio.playBinderScrub(folders.length - 1);
         }
       }
     }
   };
 
-  // Ensure cutout lightbox closes cleanly if folder closes or spread switches
+  // Ensure cutout & QR lightboxes close cleanly if folder closes or spread switches
   useEffect(() => {
     if (mode !== 'open' && cutoutSession) {
       setCutoutSession(null);
     }
-  }, [mode, cutoutSession]);
+    if (qrSession && (mode !== 'open' || currentPhoto?.id !== qrSession.photoId)) {
+      setQrSession(null);
+    }
+  }, [mode, cutoutSession, qrSession, currentPhoto?.id]);
 
   // Compute exact live screen rect of any cutout on the active spread (for FLIP open/close)
   const getCutoutOriginRect = useCallback(
@@ -760,15 +789,36 @@ export const TestBuildFolderApp: React.FC<TestBuildFolderAppProps> = ({ folders 
 
   const handleCutoutClick = useCallback(
     (cutout: CutoutPhoto, originRect: RectBox) => {
-      if (mode !== 'open' || previewSession || !currentPhoto) return;
-      tactileAudio.playPhotoInspect(true);
+      if (mode !== 'open' || previewSession || qrSession || !currentPhoto) return;
       setCutoutSession({
         photoId: currentPhoto.id,
         cutout,
         originRect,
       });
     },
-    [currentPhoto, mode, previewSession]
+    [currentPhoto, mode, previewSession, qrSession]
+  );
+
+  const handleQrClick = useCallback(
+    (qr: QrCodeItem) => {
+      if (mode !== 'open' || previewSession || cutoutSession || !currentPhoto) return;
+      setQrSession({
+        photoId: currentPhoto.id,
+        qr,
+      });
+    },
+    [currentPhoto, cutoutSession, mode, previewSession]
+  );
+
+  const handleSelectSiblingQr = useCallback(
+    (qr: QrCodeItem) => {
+      if (!currentPhoto) return;
+      setQrSession({
+        photoId: currentPhoto.id,
+        qr,
+      });
+    },
+    [currentPhoto]
   );
 
   const handleSelectSiblingCutout = useCallback(
@@ -788,7 +838,7 @@ export const TestBuildFolderApp: React.FC<TestBuildFolderAppProps> = ({ folders 
   // Provide exact stationary home bounding rect for the active sheet to PinchZoomPreview
   const getActivePreviewTarget = useCallback((): PreviewSession | null => {
     const slotEl = deckSlotRef.current ?? activeSheetRef.current;
-    if (mode !== 'open' || cutoutSession || !slotEl || !currentPhoto) return null;
+    if (mode !== 'open' || cutoutSession || qrSession || !slotEl || !currentPhoto) return null;
     const rect = slotEl.getBoundingClientRect();
     if (rect.width <= 0 || rect.height <= 0) return null;
     return {
@@ -801,14 +851,14 @@ export const TestBuildFolderApp: React.FC<TestBuildFolderAppProps> = ({ folders 
         height: rect.height,
       },
     };
-  }, [mode, cutoutSession, currentPhoto]);
+  }, [mode, cutoutSession, qrSession, currentPhoto]);
 
   // Folder vertical positioning: keeps earlier SVG tab labels 100% unobstructed when a front folder opens
   const getFolderTargetY = (idx: number): number => {
     if (mode === 'stack') {
       const base = idx * stackStep;
       if (hoveredFolderIdx !== null && idx > hoveredFolderIdx) {
-        return base + 20;
+        return base + hoverOffset;
       }
       return base;
     }
@@ -841,88 +891,97 @@ export const TestBuildFolderApp: React.FC<TestBuildFolderAppProps> = ({ folders 
   return (
     <div
       onWheel={handleWheel}
-      className="relative w-full h-full bg-white px-3 pt-3 pb-0 sm:px-4 sm:pt-4 sm:pb-0 overflow-hidden select-none"
+      className="relative w-full h-full bg-transparent p-3 sm:p-4 overflow-hidden select-none"
     >
-      {/* Full-bleed physical folder cabinet stage */}
+      {/* Transparent letterbox wrapper — centers fixed iPad landscape (4:3) stage without stretching */}
       <div
-        ref={stageRef}
-        className="relative w-full h-full overflow-hidden"
-        style={{ perspective: 1800 }}
+        ref={viewportRef}
+        className="relative w-full h-full flex items-center justify-center bg-transparent"
       >
-        {folders.map((folder, idx) => {
-          const isSelected = mode !== 'stack' && idx === selectedFolderIdx;
-          const isDroppedBottom = mode !== 'stack' && idx > selectedFolderIdx;
-          const isFlapOpen = mode === 'open' && isSelected;
-          const targetY = getFolderTargetY(idx);
-          const zIndex = isDroppedBottom ? 50 + idx : 10 + idx;
+        {/* Fixed-aspect (4:3 iPad landscape) physical folder cabinet stage */}
+        <div
+          ref={stageRef}
+          className="relative shrink-0 overflow-hidden bg-transparent"
+          style={{
+            width: stageSize.width,
+            height: stageSize.height,
+            perspective: 1800,
+          }}
+        >
+          {folders.map((folder, idx) => {
+            const isSelected = mode !== 'stack' && idx === selectedFolderIdx;
+            const isDroppedBottom = mode !== 'stack' && idx > selectedFolderIdx;
+            const isFlapOpen = mode === 'open' && isSelected;
+            const targetY = getFolderTargetY(idx);
+            const zIndex = isDroppedBottom ? 50 + idx : 10 + idx;
+            const folderTabHeight = (stageSize.width * folder.tabHeight) / folder.viewBoxWidth;
 
-          return (
-            <motion.div
-              key={folder.id}
-              initial={false}
-              animate={{ y: targetY }}
-              transition={{
-                type: 'spring',
-                stiffness: 340,
-                damping: 34,
-                mass: 0.9,
-              }}
-              style={{
-                zIndex,
-                height: stageSize.height,
-              }}
-              className="absolute inset-x-0 top-0 pointer-events-none"
-            >
-              {/* EXACT ATTACHED SVG TAB HEADER (Group 118.svg / Group 119.svg) */}
-              <svg
-                viewBox={`0 0 ${folder.viewBoxWidth} ${folder.tabHeight}`}
-                preserveAspectRatio="none"
-                style={{ height: tabHeight }}
-                className="block w-full pointer-events-none select-none"
-              >
-                <g
-                  role="button"
-                  tabIndex={0}
-                  aria-label={folder.name}
-                  onMouseEnter={() => {
-                    if (mode === 'stack' && hoveredFolderIdx !== idx) {
-                      setHoveredFolderIdx(idx);
-                      tactileAudio.playBinderScrub(idx);
-                    }
-                  }}
-                  onMouseLeave={() => {
-                    if (mode === 'stack') setHoveredFolderIdx(null);
-                  }}
-                  onClick={() => selectAndOpenFolder(idx)}
-                  onKeyDown={(e) => {
-                    if (e.key === 'Enter' || e.key === ' ') {
-                      e.preventDefault();
-                      selectAndOpenFolder(idx);
-                    }
-                  }}
-                  className="pointer-events-auto cursor-pointer outline-none"
-                >
-                  <rect
-                    x={folder.tabX}
-                    y={0}
-                    width={folder.tabWidth}
-                    height={folder.tabHeight}
-                    fill={folder.color}
-                  />
-                  <path d={folder.labelPath} fill="#000000" />
-                </g>
-              </svg>
-
-              {/* SOLID COLORED FOLDER BODY (aligned seamlessly below SVG tab) */}
-              <div
-                style={{
-                  top: tabHeight - 1,
-                  height: Math.max(
-                    200,
-                    stageSize.height - (isSelected ? activeFolderTopY : 0) - tabHeight + 4
-                  ),
-                  backgroundColor: folder.color,
+            return (
+              <motion.div
+                key={folder.id}
+                initial={false}
+                animate={{ y: targetY }}
+                transition={{
+                  type: 'spring',
+                  stiffness: 340,
+                  damping: 34,
+                  mass: 0.9,
                 }}
+                style={{
+                  zIndex,
+                  height: stageSize.height,
+                }}
+                className="absolute inset-x-0 top-0 pointer-events-none"
+              >
+                {/* EXACT ATTACHED SVG TAB HEADER (Group 118.svg / Group 119.svg) — strictly uniform scale */}
+                <svg
+                  viewBox={`0 0 ${folder.viewBoxWidth} ${folder.tabHeight}`}
+                  preserveAspectRatio="xMinYMid meet"
+                  style={{ height: folderTabHeight }}
+                  className="block w-full pointer-events-none select-none"
+                >
+                  <g
+                    role="button"
+                    tabIndex={0}
+                    aria-label={folder.name}
+                    onMouseEnter={() => {
+                      if (mode === 'stack' && hoveredFolderIdx !== idx) {
+                        setHoveredFolderIdx(idx);
+                      }
+                    }}
+                    onMouseLeave={() => {
+                      if (mode === 'stack') setHoveredFolderIdx(null);
+                    }}
+                    onClick={() => selectAndOpenFolder(idx)}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter' || e.key === ' ') {
+                        e.preventDefault();
+                        selectAndOpenFolder(idx);
+                      }
+                    }}
+                    className="pointer-events-auto cursor-pointer outline-none"
+                  >
+                    <rect
+                      x={folder.tabX}
+                      y={0}
+                      width={folder.tabWidth}
+                      height={folder.tabHeight}
+                      fill={folder.color}
+                    />
+                    <path d={folder.labelPath} fill="#000000" />
+                  </g>
+                </svg>
+
+                {/* SOLID COLORED FOLDER BODY (aligned seamlessly below SVG tab) */}
+                <div
+                  style={{
+                    top: folderTabHeight - 1,
+                    height: Math.max(
+                      0,
+                      stageSize.height - (isSelected ? activeFolderTopY : 0) - folderTabHeight + 4
+                    ),
+                    backgroundColor: folder.color,
+                  }}
                 onClick={() => {
                   if (mode === 'stack' || (mode === 'peek' && isSelected)) {
                     selectAndOpenFolder(idx);
@@ -971,6 +1030,97 @@ export const TestBuildFolderApp: React.FC<TestBuildFolderAppProps> = ({ folders 
                       }}
                       className="relative flex items-center justify-center"
                     >
+                      {/* PER-PAGE QR CODE STICKERS IN THE LEFT FOLDER MARGIN */}
+                      {isFlapOpen && sheetRectDims.leftMargin > 28 && (
+                        <AnimatePresence mode="wait">
+                          {currentPhoto?.qrCodes && currentPhoto.qrCodes.length > 0 && (() => {
+                            const qrList = currentPhoto.qrCodes;
+                            const qrW = Math.max(
+                              30,
+                              Math.round(
+                                Math.min(
+                                  sheetRectDims.leftMargin * 0.56,
+                                  sheetRectDims.width * (70 / 1120)
+                                )
+                              )
+                            );
+                            const qrH = Math.round(qrW * (174 / 150));
+                            const topPad = Math.round(sheetRectDims.height * 0.052);
+                            const bottomPad = Math.round(sheetRectDims.height * 0.065);
+                            const availH = Math.max(
+                              qrH,
+                              sheetRectDims.height - topPad - bottomPad
+                            );
+                            const naturalGap = Math.round(sheetRectDims.height * 0.072);
+                            const maxGap =
+                              qrList.length > 1
+                                ? Math.floor((availH - qrList.length * qrH) / (qrList.length - 1))
+                                : 0;
+                            const gap = Math.max(6, Math.min(naturalGap, maxGap));
+                            const offsetScale = stageSize.width / 1400;
+
+                            return (
+                              <motion.div
+                                key={`${activeFolder.id}-${currentPhoto.id}-qrs`}
+                                initial={{ opacity: 0 }}
+                                animate={{ opacity: 1 }}
+                                exit={{ opacity: 0 }}
+                                transition={{ duration: 0.16, ease: [0.22, 1, 0.36, 1] }}
+                                style={{
+                                  right: '100%',
+                                  top: 0,
+                                  width: sheetRectDims.leftMargin,
+                                  height: sheetRectDims.height,
+                                  paddingTop: topPad,
+                                  paddingBottom: bottomPad,
+                                  gap,
+                                  zIndex: 20,
+                                }}
+                                className="absolute flex flex-col items-center pointer-events-none"
+                              >
+                                {qrList.map((qr, qrIdx) => {
+                                  const rot = qr.rotation ?? (qrIdx % 2 === 0 ? -4.5 : 4.0);
+                                  const tx = Math.round((qr.offsetX ?? 0) * offsetScale);
+                                  return (
+                                    <motion.button
+                                      key={qr.id}
+                                      type="button"
+                                      aria-label={`${qr.label} QR 코드 확대`}
+                                      onClick={(e) => {
+                                        e.stopPropagation();
+                                        handleQrClick(qr);
+                                      }}
+                                      initial={{ opacity: 0, scale: 0.84, x: tx, rotate: rot }}
+                                      animate={{ opacity: 1, scale: 1, x: tx, rotate: rot }}
+                                      whileHover={{ scale: 1.1, rotate: rot * 0.35 }}
+                                      whileTap={{ scale: 0.96 }}
+                                      transition={{
+                                        type: 'spring',
+                                        stiffness: 420,
+                                        damping: 28,
+                                        delay: qrIdx * 0.025,
+                                      }}
+                                      style={{
+                                        width: qrW,
+                                        height: qrH,
+                                      }}
+                                      className="pointer-events-auto shrink-0 p-0 border-0 bg-white shadow-[0_2px_8px_rgba(0,0,0,0.16)] cursor-zoom-in outline-none focus-visible:ring-2 focus-visible:ring-black/70"
+                                    >
+                                      <img
+                                        src={qr.src}
+                                        alt={`${qr.label} QR 코드`}
+                                        draggable={false}
+                                        className="w-full h-full object-contain block pointer-events-none select-none"
+                                      />
+                                    </motion.button>
+                                  );
+                                })}
+                              </motion.div>
+                            );
+                          })()}
+                        </AnimatePresence>
+                      )}
+
                       {/* Flying cards sweeping out left/right and tucking behind the stack */}
                       {flyingCards.map((card) => (
                         <FlyingDeckCard
@@ -1035,9 +1185,19 @@ export const TestBuildFolderApp: React.FC<TestBuildFolderAppProps> = ({ folders 
                           photo={currentPhoto}
                           sheetWidth={sheetRectDims.width}
                           sheetHeight={sheetRectDims.height}
-                          canDrag={isFlapOpen && !previewSession && !cutoutSession && !isMultiTouch}
+                          canDrag={
+                            isFlapOpen &&
+                            !previewSession &&
+                            !cutoutSession &&
+                            !qrSession &&
+                            !isMultiTouch
+                          }
                           canClickCutouts={
-                            isFlapOpen && !previewSession && !cutoutSession && !isMultiTouch
+                            isFlapOpen &&
+                            !previewSession &&
+                            !cutoutSession &&
+                            !qrSession &&
+                            !isMultiTouch
                           }
                           isLiftedInPreview={
                             previewSession !== null && previewSession.photoId === currentPhoto.id
@@ -1067,7 +1227,7 @@ export const TestBuildFolderApp: React.FC<TestBuildFolderAppProps> = ({ folders 
                       ease: isFlapOpen ? [0.22, 1, 0.36, 1] : [0.4, 0, 0.2, 1],
                     }}
                     style={{
-                      top: 32,
+                      top: Math.max(8, Math.round(tabHeight * 0.55)),
                       backgroundColor: folder.color,
                       transformOrigin: 'bottom center',
                       transformStyle: 'preserve-3d',
@@ -1082,11 +1242,12 @@ export const TestBuildFolderApp: React.FC<TestBuildFolderAppProps> = ({ folders 
             </motion.div>
           );
         })}
+        </div>
       </div>
 
       {/* Zero-chrome pinch-to-zoom top-layer preview */}
       <PinchZoomPreview
-        enabled={mode === 'open' && !cutoutSession}
+        enabled={mode === 'open' && !cutoutSession && !qrSession}
         getActiveTarget={getActivePreviewTarget}
         session={previewSession}
         onSessionChange={setPreviewSession}
@@ -1099,6 +1260,14 @@ export const TestBuildFolderApp: React.FC<TestBuildFolderAppProps> = ({ folders 
         getOriginRect={getCutoutOriginRect}
         onSelectCutout={handleSelectSiblingCutout}
         onClose={() => setCutoutSession(null)}
+      />
+
+      {/* Centered QR sticker zoom lightbox for effortless scanning */}
+      <QrLightbox
+        session={qrSession}
+        siblings={currentPhoto?.qrCodes ?? []}
+        onSelectQr={handleSelectSiblingQr}
+        onClose={() => setQrSession(null)}
       />
     </div>
   );
