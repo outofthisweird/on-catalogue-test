@@ -28,6 +28,13 @@ interface SafariGestureEvent extends UIEvent {
   clientY: number;
 }
 
+interface SheetDrawRect {
+  left: number;
+  top: number;
+  width: number;
+  height: number;
+}
+
 const MIN_LIVE_SCALE = 0.92;
 const MAX_SCALE = 5;
 const ENTER_THRESHOLD = 1.015;
@@ -35,6 +42,37 @@ const DOCK_THRESHOLD = 1.03;
 const DOCK_DURATION_MS = 220;
 
 const clamp = (v: number, min: number, max: number) => Math.max(min, Math.min(max, v));
+const easeOutCubic = (t: number) => 1 - Math.pow(1 - t, 3);
+
+// Module-level decoded image cache so repeated pinches render synchronously on frame 0
+const imageCache = new Map<string, HTMLImageElement>();
+
+function getCachedImage(src: string, onLoad?: () => void): HTMLImageElement {
+  let img = imageCache.get(src);
+  if (!img) {
+    img = new Image();
+    img.decoding = 'async';
+    img.src = src;
+    imageCache.set(src, img);
+  }
+  if (onLoad && !(img.complete && img.naturalWidth > 0)) {
+    img.addEventListener('load', onLoad, { once: true });
+  }
+  return img;
+}
+
+function computeDrawRect(
+  homeRect: PreviewSession['homeRect'],
+  scale: number,
+  tx: number,
+  ty: number
+): SheetDrawRect {
+  const width = homeRect.width * scale;
+  const height = homeRect.height * scale;
+  const left = homeRect.left + homeRect.width / 2 + tx - width / 2;
+  const top = homeRect.top + homeRect.height / 2 + ty - height / 2;
+  return { left, top, width, height };
+}
 
 export const PinchZoomPreview: React.FC<PinchZoomPreviewProps> = ({
   enabled,
@@ -42,8 +80,10 @@ export const PinchZoomPreview: React.FC<PinchZoomPreviewProps> = ({
   session,
   onSessionChange,
 }) => {
+  const containerRef = useRef<HTMLDivElement>(null);
   const backdropRef = useRef<HTMLDivElement>(null);
-  const photoRef = useRef<HTMLDivElement>(null);
+  const shadowRef = useRef<HTMLDivElement>(null);
+  const canvasRef = useRef<HTMLCanvasElement>(null);
 
   // Live transform state mutated synchronously at 60/120fps without React re-renders
   const transformRef = useRef({ scale: 1, tx: 0, ty: 0 });
@@ -60,9 +100,13 @@ export const PinchZoomPreview: React.FC<PinchZoomPreviewProps> = ({
   onSessionChangeRef.current = onSessionChange;
 
   const isDockingRef = useRef(false);
-  const dockTimerRef = useRef<number | null>(null);
+  const dockRafRef = useRef<number | null>(null);
+  const renderRafRef = useRef<number | null>(null);
   const wheelSettleTimerRef = useRef<number | null>(null);
   const suppressPinchUntilRef = useRef<number>(0);
+
+  // Cached canvas backing dimensions to avoid redundant reallocation
+  const canvasSizeRef = useRef({ vw: 0, vh: 0, dpr: 1 });
 
   // Touch tracking
   const activeTouchCountRef = useRef(0);
@@ -82,12 +126,13 @@ export const PinchZoomPreview: React.FC<PinchZoomPreviewProps> = ({
   const pendingWheelScaleRef = useRef(1);
   const pendingWheelResetTimerRef = useRef<number | null>(null);
 
-  // Pointer (mouse) drag pan while zoomed
+  // Pointer (mouse) drag pan & outside-click docking while zoomed
   const mousePanRef = useRef<{
     pointerId: number;
     lastX: number;
     lastY: number;
     moved: boolean;
+    startedOnSheet: boolean;
   } | null>(null);
 
   // Safari trackpad gesture tracking
@@ -98,9 +143,13 @@ export const PinchZoomPreview: React.FC<PinchZoomPreviewProps> = ({
   } | null>(null);
 
   const clearTimers = useCallback(() => {
-    if (dockTimerRef.current !== null) {
-      window.clearTimeout(dockTimerRef.current);
-      dockTimerRef.current = null;
+    if (dockRafRef.current !== null) {
+      window.cancelAnimationFrame(dockRafRef.current);
+      dockRafRef.current = null;
+    }
+    if (renderRafRef.current !== null) {
+      window.cancelAnimationFrame(renderRafRef.current);
+      renderRafRef.current = null;
     }
     if (wheelSettleTimerRef.current !== null) {
       window.clearTimeout(wheelSettleTimerRef.current);
@@ -112,36 +161,148 @@ export const PinchZoomPreview: React.FC<PinchZoomPreviewProps> = ({
     }
   }, []);
 
-  const applyDOMTransform = useCallback((withTransition = false) => {
-    const photoEl = photoRef.current;
-    const backdropEl = backdropRef.current;
-    const { scale, tx, ty } = transformRef.current;
+  /**
+   * Renders the active spread directly onto a viewport-sized HiDPI <canvas>
+   * from the full-resolution decoded source image (4320x3072) with zero CSS scale() upscaling.
+   */
+  const renderFrameNow = useCallback(() => {
+    const current = sessionRef.current;
+    const canvas = canvasRef.current;
+    if (!current || !canvas) return;
 
-    // Subtle blur progress: 0px at original size -> 4px very soft blur when zoomed
-    const progress = clamp((scale - 1) / 0.35, 0, 1);
+    const vw = window.innerWidth;
+    const vh = window.innerHeight;
+    const dpr = Math.min(window.devicePixelRatio || 1, 3);
 
-    if (photoEl) {
-      photoEl.style.transition = withTransition
-        ? `transform ${DOCK_DURATION_MS}ms cubic-bezier(0.22, 1, 0.36, 1), box-shadow ${DOCK_DURATION_MS}ms ease`
-        : 'none';
-      photoEl.style.transform = `translate3d(${tx}px, ${ty}px, 0) scale(${scale})`;
-      const blurY = 8 + progress * 22;
-      const spread = 20 + progress * 34;
-      const alpha = 0.1 + progress * 0.14;
-      photoEl.style.boxShadow = `0 ${blurY.toFixed(1)}px ${spread.toFixed(1)}px rgba(0, 0, 0, ${alpha.toFixed(3)})`;
+    const prevSize = canvasSizeRef.current;
+    if (prevSize.vw !== vw || prevSize.vh !== vh || prevSize.dpr !== dpr) {
+      canvas.width = Math.max(1, Math.round(vw * dpr));
+      canvas.height = Math.max(1, Math.round(vh * dpr));
+      canvas.style.width = `${vw}px`;
+      canvas.style.height = `${vh}px`;
+      canvasSizeRef.current = { vw, vh, dpr };
     }
 
+    const ctx = canvas.getContext('2d', { alpha: true });
+    if (!ctx) return;
+
+    const { scale, tx, ty } = transformRef.current;
+    const drawRect = computeDrawRect(current.homeRect, scale, tx, ty);
+    const progress = clamp((scale - 1) / 0.35, 0, 1);
+
+    // Update subtle backdrop blur & veil
+    const backdropEl = backdropRef.current;
     if (backdropEl) {
-      backdropEl.style.transition = withTransition
-        ? `backdrop-filter ${DOCK_DURATION_MS}ms ease, -webkit-backdrop-filter ${DOCK_DURATION_MS}ms ease, background-color ${DOCK_DURATION_MS}ms ease`
-        : 'none';
       const blurPx = (progress * 4).toFixed(2);
       const veilAlpha = (progress * 0.14).toFixed(3);
       backdropEl.style.backdropFilter = `blur(${blurPx}px)`;
       backdropEl.style.setProperty('-webkit-backdrop-filter', `blur(${blurPx}px)`);
       backdropEl.style.backgroundColor = `rgba(255, 255, 255, ${veilAlpha})`;
     }
+
+    // Update lightweight shadow box behind canvas (hidden automatically if zoomed beyond viewport)
+    const shadowEl = shadowRef.current;
+    if (shadowEl) {
+      const coversViewport =
+        drawRect.left < -80 &&
+        drawRect.top < -80 &&
+        drawRect.left + drawRect.width > vw + 80 &&
+        drawRect.top + drawRect.height > vh + 80;
+
+      if (coversViewport) {
+        shadowEl.style.opacity = '0';
+      } else {
+        shadowEl.style.opacity = '1';
+        shadowEl.style.left = `${drawRect.left}px`;
+        shadowEl.style.top = `${drawRect.top}px`;
+        shadowEl.style.width = `${drawRect.width}px`;
+        shadowEl.style.height = `${drawRect.height}px`;
+        const blurY = 8 + progress * 22;
+        const spread = 20 + progress * 34;
+        const alpha = 0.1 + progress * 0.14;
+        shadowEl.style.boxShadow = `0 ${blurY.toFixed(1)}px ${spread.toFixed(1)}px rgba(0, 0, 0, ${alpha.toFixed(3)})`;
+      }
+    }
+
+    // Clear and set native Retina pixel coordinate space
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.clearRect(0, 0, vw, vh);
+
+    // Clip visible sheet box to viewport
+    const sheetVisLeft = Math.max(0, drawRect.left);
+    const sheetVisTop = Math.max(0, drawRect.top);
+    const sheetVisRight = Math.min(vw, drawRect.left + drawRect.width);
+    const sheetVisBottom = Math.min(vh, drawRect.top + drawRect.height);
+
+    if (sheetVisRight <= sheetVisLeft || sheetVisBottom <= sheetVisTop) return;
+
+    // White sheet paper background
+    ctx.fillStyle = '#ffffff';
+    ctx.fillRect(
+      sheetVisLeft,
+      sheetVisTop,
+      sheetVisRight - sheetVisLeft,
+      sheetVisBottom - sheetVisTop
+    );
+
+    const img = getCachedImage(current.src, () => {
+      if (sessionRef.current?.src === current.src) {
+        renderFrameNow();
+      }
+    });
+
+    if (!(img.complete && img.naturalWidth > 0 && img.naturalHeight > 0)) {
+      return;
+    }
+
+    // Exact object-contain placement inside drawRect
+    const imgAspect = img.naturalWidth / img.naturalHeight;
+    const boxAspect = drawRect.width / Math.max(drawRect.height, 1);
+    let imgW = drawRect.width;
+    let imgH = drawRect.height;
+    if (imgAspect > boxAspect) {
+      imgH = drawRect.width / imgAspect;
+    } else {
+      imgW = drawRect.height * imgAspect;
+    }
+    const imgX = drawRect.left + (drawRect.width - imgW) / 2;
+    const imgY = drawRect.top + (drawRect.height - imgH) / 2;
+
+    // Crop strictly to the viewport-visible sub-rectangle for crisp 1:1 native sampling & 120fps
+    const visLeft = Math.max(0, imgX);
+    const visTop = Math.max(0, imgY);
+    const visRight = Math.min(vw, imgX + imgW);
+    const visBottom = Math.min(vh, imgY + imgH);
+
+    if (visRight <= visLeft || visBottom <= visTop) return;
+
+    const sx = ((visLeft - imgX) / imgW) * img.naturalWidth;
+    const sy = ((visTop - imgY) / imgH) * img.naturalHeight;
+    const sw = ((visRight - visLeft) / imgW) * img.naturalWidth;
+    const sh = ((visBottom - visTop) / imgH) * img.naturalHeight;
+
+    ctx.imageSmoothingEnabled = true;
+    ctx.imageSmoothingQuality = 'high';
+    ctx.drawImage(
+      img,
+      sx,
+      sy,
+      sw,
+      sh,
+      visLeft,
+      visTop,
+      visRight - visLeft,
+      visBottom - visTop
+    );
   }, []);
+
+  const scheduleRender = useCallback(() => {
+    if (renderRafRef.current !== null) return;
+    renderRafRef.current = window.requestAnimationFrame(() => {
+      renderRafRef.current = null;
+      renderFrameNow();
+    });
+  }, [renderFrameNow]);
 
   const clampPanForScale = useCallback(
     (tx: number, ty: number, scale: number, homeRect: PreviewSession['homeRect']) => {
@@ -168,9 +329,9 @@ export const PinchZoomPreview: React.FC<PinchZoomPreviewProps> = ({
   );
 
   const cancelDocking = useCallback(() => {
-    if (dockTimerRef.current !== null) {
-      window.clearTimeout(dockTimerRef.current);
-      dockTimerRef.current = null;
+    if (dockRafRef.current !== null) {
+      window.cancelAnimationFrame(dockRafRef.current);
+      dockRafRef.current = null;
     }
     isDockingRef.current = false;
   }, []);
@@ -179,16 +340,41 @@ export const PinchZoomPreview: React.FC<PinchZoomPreviewProps> = ({
     if (!sessionRef.current || isDockingRef.current) return;
     clearTimers();
     isDockingRef.current = true;
-    transformRef.current = { scale: 1, tx: 0, ty: 0 };
-    applyDOMTransform(true);
 
-    dockTimerRef.current = window.setTimeout(() => {
-      isDockingRef.current = false;
-      dockTimerRef.current = null;
-      suppressPinchUntilRef.current = Date.now() + 180;
-      onSessionChangeRef.current(null);
-    }, DOCK_DURATION_MS + 16);
-  }, [applyDOMTransform, clearTimers]);
+    const startScale = transformRef.current.scale;
+    const startTx = transformRef.current.tx;
+    const startTy = transformRef.current.ty;
+    const startTime = performance.now();
+
+    const step = (now: number) => {
+      if (!isDockingRef.current || !sessionRef.current) {
+        dockRafRef.current = null;
+        return;
+      }
+
+      const elapsed = now - startTime;
+      const rawT = clamp(elapsed / DOCK_DURATION_MS, 0, 1);
+      const eased = easeOutCubic(rawT);
+
+      transformRef.current = {
+        scale: startScale + (1 - startScale) * eased,
+        tx: startTx * (1 - eased),
+        ty: startTy * (1 - eased),
+      };
+      renderFrameNow();
+
+      if (rawT < 1) {
+        dockRafRef.current = window.requestAnimationFrame(step);
+      } else {
+        dockRafRef.current = null;
+        isDockingRef.current = false;
+        suppressPinchUntilRef.current = Date.now() + 180;
+        onSessionChangeRef.current(null);
+      }
+    };
+
+    dockRafRef.current = window.requestAnimationFrame(step);
+  }, [clearTimers, renderFrameNow]);
 
   const enterPreview = useCallback((): PreviewSession | null => {
     if (sessionRef.current) {
@@ -198,6 +384,9 @@ export const PinchZoomPreview: React.FC<PinchZoomPreviewProps> = ({
     if (!enabledRef.current) return null;
     const target = getActiveTargetRef.current();
     if (!target) return null;
+
+    // Warm cache immediately before React mounts canvas
+    getCachedImage(target.src);
 
     transformRef.current = { scale: 1, tx: 0, ty: 0 };
     sessionRef.current = target;
@@ -242,21 +431,42 @@ export const PinchZoomPreview: React.FC<PinchZoomPreviewProps> = ({
         tx: clamped.tx,
         ty: clamped.ty,
       };
-      applyDOMTransform(false);
+      scheduleRender();
     },
-    [applyDOMTransform, cancelDocking, clampPanForScale]
+    [cancelDocking, clampPanForScale, scheduleRender]
   );
 
-  // Sync DOM before paint on mount of a newly lifted session (zero 1-frame flash)
+  // Pre-warm decoded image cache for the currently visible sheet so frame 0 draws synchronously
+  useEffect(() => {
+    if (!enabled) return;
+    const target = getActiveTarget();
+    if (target?.src) {
+      getCachedImage(target.src);
+    }
+  }, [enabled, getActiveTarget]);
+
+  // Sync canvas before paint on mount of a newly lifted session (zero 1-frame flash)
   useLayoutEffect(() => {
     if (session) {
-      applyDOMTransform(false);
+      canvasSizeRef.current = { vw: 0, vh: 0, dpr: 1 };
+      renderFrameNow();
     } else {
       transformRef.current = { scale: 1, tx: 0, ty: 0 };
       pendingWheelScaleRef.current = 1;
       isDockingRef.current = false;
     }
-  }, [session, applyDOMTransform]);
+  }, [session, renderFrameNow]);
+
+  // Redraw crisp canvas on viewport resize / orientation change while zoomed
+  useEffect(() => {
+    if (!session) return;
+    const onResize = () => {
+      canvasSizeRef.current = { vw: 0, vh: 0, dpr: 1 };
+      renderFrameNow();
+    };
+    window.addEventListener('resize', onResize);
+    return () => window.removeEventListener('resize', onResize);
+  }, [session, renderFrameNow]);
 
   // If folder closes while preview is open, reset cleanly
   useEffect(() => {
@@ -289,6 +499,7 @@ export const PinchZoomPreview: React.FC<PinchZoomPreviewProps> = ({
         if (!armed) {
           const target = getActiveTargetRef.current();
           if (target && isPointInsideRect(midX, midY, target.homeRect)) {
+            getCachedImage(target.src);
             armed = true;
           }
         }
@@ -365,7 +576,7 @@ export const PinchZoomPreview: React.FC<PinchZoomPreviewProps> = ({
           sessionRef.current.homeRect
         );
         transformRef.current = { ...cur, tx: clamped.tx, ty: clamped.ty };
-        applyDOMTransform(false);
+        scheduleRender();
       }
     };
 
@@ -413,6 +624,7 @@ export const PinchZoomPreview: React.FC<PinchZoomPreviewProps> = ({
             return;
           }
 
+          getCachedImage(target.src);
           pendingWheelScaleRef.current *= zoomFactor;
           if (pendingWheelResetTimerRef.current !== null) {
             window.clearTimeout(pendingWheelResetTimerRef.current);
@@ -466,7 +678,7 @@ export const PinchZoomPreview: React.FC<PinchZoomPreviewProps> = ({
           sessionRef.current.homeRect
         );
         transformRef.current = { ...cur, tx: clamped.tx, ty: clamped.ty };
-        applyDOMTransform(false);
+        scheduleRender();
       }
     };
 
@@ -481,6 +693,7 @@ export const PinchZoomPreview: React.FC<PinchZoomPreviewProps> = ({
       if (!armed) {
         const target = getActiveTargetRef.current();
         if (target && isPointInsideRect(e.clientX, e.clientY, target.homeRect)) {
+          getCachedImage(target.src);
           armed = true;
         }
       }
@@ -557,25 +770,107 @@ export const PinchZoomPreview: React.FC<PinchZoomPreviewProps> = ({
       window.removeEventListener('gestureend', onGestureEnd);
       window.removeEventListener('keydown', onKeyDown, true);
     };
-  }, [applyDOMTransform, applyZoomStep, clampPanForScale, dockBackToFolder, enterPreview]);
+  }, [applyZoomStep, clampPanForScale, dockBackToFolder, enterPreview, scheduleRender]);
 
   useEffect(() => () => clearTimers(), [clearTimers]);
 
   if (!session) return null;
 
-  const { homeRect, src } = session;
+  const isPointOnSheet = (clientX: number, clientY: number) => {
+    const curSession = sessionRef.current;
+    if (!curSession) return false;
+    const { scale, tx, ty } = transformRef.current;
+    const r = computeDrawRect(curSession.homeRect, scale, tx, ty);
+    return (
+      clientX >= r.left &&
+      clientX <= r.left + r.width &&
+      clientY >= r.top &&
+      clientY <= r.top + r.height
+    );
+  };
 
   return (
-    <div className="fixed inset-0 z-[100] touch-none select-none">
+    <div
+      ref={containerRef}
+      onPointerDown={(e) => {
+        if (e.pointerType === 'touch' || isDockingRef.current) return;
+        e.stopPropagation();
+        const startedOnSheet = isPointOnSheet(e.clientX, e.clientY);
+        e.currentTarget.setPointerCapture(e.pointerId);
+        mousePanRef.current = {
+          pointerId: e.pointerId,
+          lastX: e.clientX,
+          lastY: e.clientY,
+          moved: false,
+          startedOnSheet,
+        };
+        if (startedOnSheet && containerRef.current) {
+          containerRef.current.style.cursor = 'grabbing';
+        }
+      }}
+      onPointerMove={(e) => {
+        if (e.pointerType === 'touch') return;
+        const pan = mousePanRef.current;
+
+        if (!pan) {
+          if (containerRef.current) {
+            containerRef.current.style.cursor = isPointOnSheet(e.clientX, e.clientY)
+              ? 'grab'
+              : 'default';
+          }
+          return;
+        }
+
+        if (pan.pointerId !== e.pointerId || !sessionRef.current || isDockingRef.current) {
+          return;
+        }
+
+        const dx = e.clientX - pan.lastX;
+        const dy = e.clientY - pan.lastY;
+        if (Math.abs(dx) > 2 || Math.abs(dy) > 2) {
+          pan.moved = true;
+        }
+        pan.lastX = e.clientX;
+        pan.lastY = e.clientY;
+
+        if (!pan.startedOnSheet) return;
+
+        const cur = transformRef.current;
+        const clamped = clampPanForScale(
+          cur.tx + dx,
+          cur.ty + dy,
+          cur.scale,
+          sessionRef.current.homeRect
+        );
+        transformRef.current = { ...cur, tx: clamped.tx, ty: clamped.ty };
+        scheduleRender();
+      }}
+      onPointerUp={(e) => {
+        const pan = mousePanRef.current;
+        if (pan && pan.pointerId === e.pointerId) {
+          mousePanRef.current = null;
+          if (containerRef.current) {
+            containerRef.current.style.cursor = isPointOnSheet(e.clientX, e.clientY)
+              ? 'grab'
+              : 'default';
+          }
+          if (!pan.startedOnSheet && !pan.moved) {
+            dockBackToFolder();
+          }
+        }
+      }}
+      onPointerCancel={() => {
+        mousePanRef.current = null;
+        if (containerRef.current) {
+          containerRef.current.style.cursor = 'default';
+        }
+      }}
+      className="fixed inset-0 z-[100] touch-none select-none"
+    >
       {/* Very subtle blurred backdrop behind the lifted photo */}
       <div
         ref={backdropRef}
-        onClick={() => {
-          if (!mousePanRef.current?.moved) {
-            dockBackToFolder();
-          }
-        }}
-        className="absolute inset-0"
+        className="absolute inset-0 pointer-events-none"
         style={{
           backdropFilter: 'blur(0px)',
           WebkitBackdropFilter: 'blur(0px)',
@@ -583,72 +878,23 @@ export const PinchZoomPreview: React.FC<PinchZoomPreviewProps> = ({
         }}
       />
 
-      {/* Lifted active image only — starts at exact homeRect inside the folder */}
+      {/* Lightweight elevation shadow box behind canvas (contains zero raster content) */}
       <div
-        ref={photoRef}
-        onPointerDown={(e) => {
-          if (e.pointerType === 'touch' || isDockingRef.current) return;
-          e.stopPropagation();
-          e.currentTarget.setPointerCapture(e.pointerId);
-          mousePanRef.current = {
-            pointerId: e.pointerId,
-            lastX: e.clientX,
-            lastY: e.clientY,
-            moved: false,
-          };
-        }}
-        onPointerMove={(e) => {
-          if (
-            !mousePanRef.current ||
-            mousePanRef.current.pointerId !== e.pointerId ||
-            !sessionRef.current ||
-            isDockingRef.current
-          ) {
-            return;
-          }
-          const dx = e.clientX - mousePanRef.current.lastX;
-          const dy = e.clientY - mousePanRef.current.lastY;
-          if (Math.abs(dx) > 2 || Math.abs(dy) > 2) {
-            mousePanRef.current.moved = true;
-          }
-          mousePanRef.current.lastX = e.clientX;
-          mousePanRef.current.lastY = e.clientY;
-
-          const cur = transformRef.current;
-          const clamped = clampPanForScale(
-            cur.tx + dx,
-            cur.ty + dy,
-            cur.scale,
-            sessionRef.current.homeRect
-          );
-          transformRef.current = { ...cur, tx: clamped.tx, ty: clamped.ty };
-          applyDOMTransform(false);
-        }}
-        onPointerUp={(e) => {
-          if (mousePanRef.current?.pointerId === e.pointerId) {
-            mousePanRef.current = null;
-          }
-        }}
-        onPointerCancel={() => {
-          mousePanRef.current = null;
-        }}
+        ref={shadowRef}
+        className="fixed pointer-events-none bg-transparent"
         style={{
-          position: 'fixed',
-          left: homeRect.left,
-          top: homeRect.top,
-          width: homeRect.width,
-          height: homeRect.height,
-          transformOrigin: 'center center',
+          left: session.homeRect.left,
+          top: session.homeRect.top,
+          width: session.homeRect.width,
+          height: session.homeRect.height,
         }}
-        className="bg-white overflow-hidden cursor-grab active:cursor-grabbing"
-      >
-        <img
-          src={src}
-          alt=""
-          draggable={false}
-          className="w-full h-full object-contain block pointer-events-none select-none"
-        />
-      </div>
+      />
+
+      {/* Viewport-sized HiDPI canvas rendering directly from the full 3x source image */}
+      <canvas
+        ref={canvasRef}
+        className="fixed inset-0 block pointer-events-none select-none"
+      />
     </div>
   );
 };
