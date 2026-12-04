@@ -183,6 +183,7 @@ const ActiveTopSheet: React.FC<{
 }) => {
   const localDragX = useMotionValue(0);
   const localRotate = useTransform(localDragX, [-320, 0, 320], [-2.6, 0, 2.6]);
+  const [isDragging, setIsDragging] = useState(false);
   const wasDraggedRef = useRef(false);
   const pointerDownRef = useRef<{ id: string; x: number; y: number } | null>(null);
 
@@ -199,12 +200,14 @@ const ActiveTopSheet: React.FC<{
   // Snap drag to 0 cleanly if drag gets disabled (e.g. second finger placed for pinch)
   useEffect(() => {
     if (!canDrag) {
+      setIsDragging(false);
       localDragX.set(0);
       sharedDragAbs.set(0);
     }
   }, [canDrag, localDragX, sharedDragAbs]);
 
   const handleDragStart = () => {
+    setIsDragging(true);
     wasDraggedRef.current = true;
   };
 
@@ -221,6 +224,7 @@ const ActiveTopSheet: React.FC<{
   };
 
   const handleDragEnd = (_: MouseEvent | TouchEvent | PointerEvent, info: PanInfo) => {
+    setIsDragging(false);
     if (!canDrag) {
       localDragX.set(0);
       sharedDragAbs.set(0);
@@ -256,7 +260,7 @@ const ActiveTopSheet: React.FC<{
         x: localDragX,
         rotate: localRotate,
         opacity: isLiftedInPreview ? 0 : 1,
-        willChange: 'transform',
+        willChange: isDragging ? 'transform' : 'auto',
       }}
       initial={{
         scale: 1 - STACK_SCALE_STEP,
@@ -905,7 +909,6 @@ export const TestBuildFolderApp: React.FC<TestBuildFolderAppProps> = ({ folders 
           style={{
             width: stageSize.width,
             height: stageSize.height,
-            perspective: 1800,
           }}
         >
           {folders.map((folder, idx) => {
@@ -1215,28 +1218,35 @@ export const TestBuildFolderApp: React.FC<TestBuildFolderAppProps> = ({ folders 
 
                 {/* UNFOLDING 3D FRONT COVER FLAP OF THE SELECTED FOLDER */}
                 {isSelected && (
-                  <motion.div
-                    initial={false}
-                    animate={{
-                      rotateX: isFlapOpen ? -102 : 0,
-                      y: isFlapOpen ? 48 : 0,
-                      opacity: isFlapOpen ? 0 : 1,
-                    }}
-                    transition={{
-                      duration: isFlapOpen ? 0.54 : 0.32,
-                      ease: isFlapOpen ? [0.22, 1, 0.36, 1] : [0.4, 0, 0.2, 1],
-                    }}
+                  <div
                     style={{
                       top: Math.max(8, Math.round(tabHeight * 0.55)),
-                      backgroundColor: folder.color,
-                      transformOrigin: 'bottom center',
-                      transformStyle: 'preserve-3d',
-                      pointerEvents: isFlapOpen ? 'none' : 'auto',
+                      perspective: 1800,
                     }}
-                    className="absolute inset-x-0 bottom-0 z-40 front-flap-shadow"
+                    className="absolute inset-x-0 bottom-0 z-40 pointer-events-none"
                   >
-                    <div className="w-full h-[2px] bg-white/30" />
-                  </motion.div>
+                    <motion.div
+                      initial={false}
+                      animate={{
+                        rotateX: isFlapOpen ? -102 : 0,
+                        y: isFlapOpen ? 48 : 0,
+                        opacity: isFlapOpen ? 0 : 1,
+                      }}
+                      transition={{
+                        duration: isFlapOpen ? 0.54 : 0.32,
+                        ease: isFlapOpen ? [0.22, 1, 0.36, 1] : [0.4, 0, 0.2, 1],
+                      }}
+                      style={{
+                        backgroundColor: folder.color,
+                        transformOrigin: 'bottom center',
+                        transformStyle: 'preserve-3d',
+                        pointerEvents: isFlapOpen ? 'none' : 'auto',
+                      }}
+                      className="absolute inset-0 front-flap-shadow"
+                    >
+                      <div className="w-full h-[2px] bg-white/30" />
+                    </motion.div>
+                  </div>
                 )}
               </div>
             </motion.div>

@@ -639,7 +639,6 @@ export const PinchZoomPreview: React.FC<PinchZoomPreviewProps> = ({
           width: homeRect.width,
           height: homeRect.height,
           transformOrigin: 'center center',
-          willChange: 'transform',
         }}
         className="bg-white overflow-hidden cursor-grab active:cursor-grabbing"
       >
