@@ -561,8 +561,8 @@ export const TestBuildFolderApp: React.FC<TestBuildFolderAppProps> = ({ folders 
 
   // Exact proportional SVG-derived dimensions (70 / 1400 = 0.05) — never stretched across viewports
   const tabHeight = (stageSize.width * 70) / 1400;
-  const stackStep = tabHeight * 0.62;
-  const bottomPeekHeight = tabHeight * 0.62;
+  const stackStep = tabHeight * 0.68;
+  const bottomPeekHeight = tabHeight * 0.72;
 
   // Compute maximal 1440:1024 sheet dimensions that fit cleanly inside the open folder
   const hasLowerPeekingFolder = selectedFolderIdx < folders.length - 1;
