@@ -48,6 +48,13 @@ const SHEET_ASPECT = SHEET_DESIGN_W / SHEET_DESIGN_H;
 const STACK_PEEK_PX = 3.5;
 const STACK_SCALE_STEP = 0.012;
 
+// Synchronized folder transition timings (settle timers strictly exceed animation durations)
+const FLAP_OPEN_DURATION_S = 0.46;
+const FLAP_CLOSE_DURATION_S = 0.26;
+const FLAP_CLOSE_SETTLE_MS = 275;
+const FOLDER_SLIDE_BEAT_MS = 250;
+const DEPTH1_WARM_DELAY_MS = 500;
+
 // Compensate for center-origin scale shrinkage so each deeper sheet's top edge peeks cleanly above the front sheet
 const getStackCardY = (depth: number, sheetHeight: number) => {
   if (depth === 0) return 0;
@@ -144,6 +151,7 @@ const FlyingDeckCard: React.FC<{
         src={card.photo.src}
         alt=""
         draggable={false}
+        decoding="async"
         className="w-full h-full object-contain block pointer-events-none select-none"
       />
       <div
@@ -165,8 +173,10 @@ const ActiveTopSheet: React.FC<{
   canDrag: boolean;
   canClickCutouts: boolean;
   isLiftedInPreview: boolean;
+  animateFromStack: boolean;
   sheetRef: React.RefObject<HTMLDivElement | null>;
   sharedDragAbs: MotionValue<number>;
+  onInteractStart: () => void;
   onDragPeekDir: (dir: -1 | 0 | 1) => void;
   onSwipeCommit: (step: 1 | -1, sweepDir: -1 | 1, startX: number, startRotate: number) => void;
   onCutoutClick: (cutout: CutoutPhoto, originRect: RectBox) => void;
@@ -177,8 +187,10 @@ const ActiveTopSheet: React.FC<{
   canDrag,
   canClickCutouts,
   isLiftedInPreview,
+  animateFromStack,
   sheetRef,
   sharedDragAbs,
+  onInteractStart,
   onDragPeekDir,
   onSwipeCommit,
   onCutoutClick,
@@ -209,6 +221,7 @@ const ActiveTopSheet: React.FC<{
   }, [canDrag, localDragX, sharedDragAbs]);
 
   const handleDragStart = () => {
+    onInteractStart();
     setIsDragging(true);
     wasDraggedRef.current = true;
   };
@@ -264,10 +277,14 @@ const ActiveTopSheet: React.FC<{
         opacity: isLiftedInPreview ? 0 : 1,
         willChange: isDragging ? 'transform' : 'auto',
       }}
-      initial={{
-        scale: 1 - STACK_SCALE_STEP,
-        y: getStackCardY(1, sheetHeight),
-      }}
+      initial={
+        animateFromStack
+          ? {
+              scale: 1 - STACK_SCALE_STEP,
+              y: getStackCardY(1, sheetHeight),
+            }
+          : false
+      }
       animate={{
         scale: 1,
         y: 0,
@@ -281,6 +298,7 @@ const ActiveTopSheet: React.FC<{
       drag={canDrag ? 'x' : false}
       dragConstraints={{ left: 0, right: 0 }}
       dragElastic={0.62}
+      onPointerDown={onInteractStart}
       onDragStart={handleDragStart}
       onDrag={handleDrag}
       onDragEnd={handleDragEnd}
@@ -290,6 +308,7 @@ const ActiveTopSheet: React.FC<{
         src={photo.src}
         alt=""
         draggable={false}
+        decoding="async"
         className="w-full h-full object-contain block pointer-events-none select-none"
       />
 
@@ -345,8 +364,16 @@ export const TestBuildFolderApp: React.FC<TestBuildFolderAppProps> = ({ folders 
   const [mode, setMode] = useState<StageMode>('stack');
   const [selectedFolderIdx, setSelectedFolderIdx] = useState<number>(folders.length - 1);
 
-  // Per-folder active photo index
-  const [photoIndexMap, setPhotoIndexMap] = useState<Record<string, number>>({});
+  // Active photo index within the currently open folder (always resets to 0 = cover on close or folder switch)
+  const [currentPhotoIndex, setCurrentPhotoIndex] = useState<number>(0);
+  // Only animate ActiveTopSheet rising from depth-1 when promoted by a swipe, not on initial folder open
+  const [hasFlippedInSession, setHasFlippedInSession] = useState(false);
+  // True while folding the flap shut to close to stack or switch folders (prevents rim flicker / snap)
+  const [isClosingToStack, setIsClosingToStack] = useState(false);
+  // Defer mounting the hidden depth-1 spread image until the flap open animation settles (or user interacts)
+  const [depth1ImageReady, setDepth1ImageReady] = useState(false);
+  // Activate GPU layer hint on the solid-color flap only during its active 3D fold transition
+  const [isFlapAnimating, setIsFlapAnimating] = useState(false);
   // Active cards currently animating to the back of the deck
   const [flyingCards, setFlyingCards] = useState<FlyingCardState[]>([]);
   // Direction the user is currently dragging (-1 left -> next, +1 right -> prev, 0 idle)
@@ -372,6 +399,8 @@ export const TestBuildFolderApp: React.FC<TestBuildFolderAppProps> = ({ folders 
   const [stageSize, setStageSize] = useState({ width: 1024, height: 768 });
 
   const openTimerRef = useRef<number | null>(null);
+  const openingTargetRef = useRef<number | null>(null);
+  const preloadedImagesRef = useRef<Map<string, HTMLImageElement>>(new Map());
   const flipSeqRef = useRef(0);
 
   // Trackpad horizontal scroll gesture & inertia tracking
@@ -388,35 +417,66 @@ export const TestBuildFolderApp: React.FC<TestBuildFolderAppProps> = ({ folders 
   const sharedDragAbs = useMotionValue(0);
   const nextScaleFromDrag = useTransform(sharedDragAbs, [0, 240], [1 - STACK_SCALE_STEP, 1]);
 
-  // Preload all edited lookbook spreads for instant zero-flash flipping & zoom,
-  // then quietly warm high-res rectangular cutout photos in the background
+  // Preload cover spreads first and retain Image refs so opening any folder is instant,
+  // then quietly stagger-warm remaining spreads, cutouts, and QR stickers without blocking animations
   useEffect(() => {
+    const cache = preloadedImagesRef.current;
+    const timers: number[] = [];
+
+    const warmImage = (src: string, decode = false) => {
+      if (cache.has(src)) return;
+      const img = new Image();
+      img.decoding = 'async';
+      img.src = src;
+      cache.set(src, img);
+      if (decode && typeof img.decode === 'function') {
+        img.decode().catch(() => {});
+      }
+    };
+
+    // Priority 1: cover images (index 0 of every folder)
     folders.forEach((folder) => {
-      folder.photos.forEach((photo) => {
-        const img = new Image();
-        img.src = photo.src;
-        if (typeof img.decode === 'function') {
-          img.decode().catch(() => {});
-        }
+      const cover = folder.photos[0];
+      if (cover) {
+        warmImage(cover.src, true);
+      }
+    });
+
+    // Priority 2: remaining spreads staggered so decode cache is never thrashed
+    const secondarySpreads: string[] = [];
+    folders.forEach((folder) => {
+      folder.photos.slice(1).forEach((photo) => {
+        secondarySpreads.push(photo.src);
       });
     });
 
-    const timer = window.setTimeout(() => {
+    secondarySpreads.forEach((src, i) => {
+      const id = window.setTimeout(() => warmImage(src, false), 350 + i * 90);
+      timers.push(id);
+    });
+
+    // Priority 3: cutouts and QR stickers after spreads are queued
+    const auxTimer = window.setTimeout(() => {
       folders.forEach((folder) => {
         folder.photos.forEach((photo) => {
           photo.cutouts?.forEach((cutout) => {
             const img = new Image();
+            img.decoding = 'async';
             img.src = cutout.src;
           });
           photo.qrCodes?.forEach((qr) => {
             const img = new Image();
+            img.decoding = 'async';
             img.src = qr.src;
           });
         });
       });
-    }, 450);
+    }, 350 + secondarySpreads.length * 90 + 200);
+    timers.push(auxTimer);
 
-    return () => window.clearTimeout(timer);
+    return () => {
+      timers.forEach((id) => window.clearTimeout(id));
+    };
   }, [folders]);
 
   // Fit stage to fixed iPad landscape aspect ratio (4:3) with transparent letterbox margins
@@ -475,13 +535,28 @@ export const TestBuildFolderApp: React.FC<TestBuildFolderAppProps> = ({ folders 
       window.clearTimeout(openTimerRef.current);
       openTimerRef.current = null;
     }
+    openingTargetRef.current = null;
   }, []);
 
   useEffect(() => () => clearOpenTimer(), [clearOpenTimer]);
 
+  // Quietly enable the depth-1 sheet image right after the flap open animation settles
+  useEffect(() => {
+    if (mode === 'stack') {
+      setIsFlapAnimating(false);
+    }
+    if (mode !== 'open') {
+      setDepth1ImageReady(false);
+      return;
+    }
+    const timer = window.setTimeout(() => {
+      setDepth1ImageReady(true);
+    }, DEPTH1_WARM_DELAY_MS);
+    return () => window.clearTimeout(timer);
+  }, [mode, selectedFolderIdx]);
+
   const activeFolder = folders[selectedFolderIdx];
   const activePhotos = activeFolder.photos;
-  const currentPhotoIndex = photoIndexMap[activeFolder.id] ?? 0;
   const currentPhoto = activePhotos[currentPhotoIndex] ?? activePhotos[0];
 
   // Exact proportional SVG-derived dimensions (70 / 1400 = 0.05) — never stretched across viewports
@@ -563,11 +638,12 @@ export const TestBuildFolderApp: React.FC<TestBuildFolderAppProps> = ({ folders 
         },
       ]);
 
-      setPhotoIndexMap((prev) => ({ ...prev, [activeFolder.id]: nextIdx }));
+      setHasFlippedInSession(true);
+      setDepth1ImageReady(true);
+      setCurrentPhotoIndex(nextIdx);
       setDragPeekDir(0);
     },
     [
-      activeFolder.id,
       activePhotos,
       currentPhotoIndex,
       cutoutSession,
@@ -603,9 +679,9 @@ export const TestBuildFolderApp: React.FC<TestBuildFolderAppProps> = ({ folders 
       if (total <= 1) return;
       const nextIdx = (currentPhotoIndex + step + total) % total;
       setPresentationSlideDir(step);
-      setPhotoIndexMap((prev) => ({ ...prev, [activeFolder.id]: nextIdx }));
+      setCurrentPhotoIndex(nextIdx);
     },
-    [activeFolder.id, activePhotos.length, currentPhotoIndex, cutoutSession, previewSession, qrSession]
+    [activePhotos.length, currentPhotoIndex, cutoutSession, previewSession, qrSession]
   );
 
   const selectPresentationFolder = useCallback(
@@ -614,63 +690,130 @@ export const TestBuildFolderApp: React.FC<TestBuildFolderAppProps> = ({ folders 
       const clamped = Math.max(0, Math.min(folders.length - 1, idx));
       if (clamped === selectedFolderIdx) return;
       setPresentationSlideDir(0);
+      setHasFlippedInSession(false);
+      setCurrentPhotoIndex(0);
       setSelectedFolderIdx(clamped);
     },
     [cutoutSession, folders.length, previewSession, qrSession, selectedFolderIdx]
   );
 
-  // Seamless 2-beat physical folder opening (preserves existing FolderStackApp structure)
+  // Clean close back to cabinet stack, always resetting active sheet back to cover (index 0)
+  const closeActiveFolder = useCallback(() => {
+    clearOpenTimer();
+    setFlyingCards([]);
+    setDragPeekDir(0);
+    setHasFlippedInSession(false);
+    setDepth1ImageReady(false);
+
+    if (mode === 'open') {
+      setIsClosingToStack(true);
+      setMode('peek');
+      openTimerRef.current = window.setTimeout(() => {
+        openTimerRef.current = null;
+        setIsClosingToStack(false);
+        setCurrentPhotoIndex(0);
+        setMode('stack');
+      }, FLAP_CLOSE_SETTLE_MS);
+    } else if (mode === 'peek') {
+      setIsClosingToStack(false);
+      setCurrentPhotoIndex(0);
+      setMode('stack');
+    }
+  }, [clearOpenTimer, mode]);
+
+  // Synchronized physical folder open / close / switch without overlapping or truncated animations
   const selectAndOpenFolder = useCallback(
     (idx: number) => {
       if (previewSession || cutoutSession || qrSession) return;
+
+      // Ignore duplicate tap on a folder that is already mid-slide toward opening
+      if (mode === 'peek' && !isClosingToStack && openingTargetRef.current === idx) {
+        return;
+      }
+
+      // Clicking the already-open folder tab folds it shut back to stack & resets to cover
+      if (mode === 'open' && idx === selectedFolderIdx) {
+        closeActiveFolder();
+        return;
+      }
+
       clearOpenTimer();
       setFlyingCards([]);
       setDragPeekDir(0);
+      setHasFlippedInSession(false);
+      setDepth1ImageReady(false);
 
-      // Clicking the already-open folder tab folds it shut back to stack
-      if (mode === 'open' && idx === selectedFolderIdx) {
-        setMode('peek');
-        openTimerRef.current = window.setTimeout(() => {
-          setMode('stack');
-        }, 280);
-        return;
-      }
-
-      // Switching directly from one open folder to the other
+      // Switching directly from one open folder to another:
+      // 1. Fold current flap completely shut over current spread
+      // 2. Switch folder & reset to cover (index 0), slide front folder(s) cleanly
+      // 3. Unfold target folder's flap onto its cover image
       if (mode === 'open' && idx !== selectedFolderIdx) {
+        setIsClosingToStack(true);
         setMode('peek');
+        openingTargetRef.current = idx;
         openTimerRef.current = window.setTimeout(() => {
+          setIsClosingToStack(false);
+          setCurrentPhotoIndex(0);
           setSelectedFolderIdx(idx);
           openTimerRef.current = window.setTimeout(() => {
+            openTimerRef.current = null;
+            openingTargetRef.current = null;
             setMode('open');
-          }, 300);
-        }, 210);
+          }, FOLDER_SLIDE_BEAT_MS);
+        }, FLAP_CLOSE_SETTLE_MS);
         return;
       }
 
-      const wasPeekingSame = mode === 'peek' && idx === selectedFolderIdx;
-      setSelectedFolderIdx(idx);
-      setMode('peek');
+      // Opening from 'stack' or 'peek'
+      const isFrontMost = idx === folders.length - 1;
+      const isAlreadyPositioned =
+        (mode === 'peek' && idx === selectedFolderIdx) ||
+        (mode === 'stack' && isFrontMost);
 
-      openTimerRef.current = window.setTimeout(
-        () => {
-          setMode('open');
-        },
-        wasPeekingSame ? 40 : 320
-      );
+      setIsClosingToStack(false);
+      setCurrentPhotoIndex(0);
+      setSelectedFolderIdx(idx);
+
+      if (isAlreadyPositioned) {
+        // No folder needs to slide out of the way — unfold flap immediately on frame 1
+        setMode('open');
+        return;
+      }
+
+      // Drop front folder(s) to the bottom first, then unfold flap smoothly
+      setMode('peek');
+      openingTargetRef.current = idx;
+      openTimerRef.current = window.setTimeout(() => {
+        openTimerRef.current = null;
+        openingTargetRef.current = null;
+        setMode('open');
+      }, FOLDER_SLIDE_BEAT_MS);
     },
-    [clearOpenTimer, cutoutSession, mode, previewSession, qrSession, selectedFolderIdx]
+    [
+      clearOpenTimer,
+      closeActiveFolder,
+      cutoutSession,
+      folders.length,
+      isClosingToStack,
+      mode,
+      previewSession,
+      qrSession,
+      selectedFolderIdx,
+    ]
   );
 
   const peekFolder = useCallback(
     (idx: number) => {
       clearOpenTimer();
       const clamped = Math.max(0, Math.min(folders.length - 1, idx));
-      if (mode === 'peek' && clamped === selectedFolderIdx) return;
+      if (mode === 'peek' && !isClosingToStack && clamped === selectedFolderIdx) return;
+      setIsClosingToStack(false);
+      setHasFlippedInSession(false);
+      setCurrentPhotoIndex(0);
       setSelectedFolderIdx(clamped);
       setMode('peek');
     },
-    [clearOpenTimer, folders.length, mode, selectedFolderIdx]
+    [clearOpenTimer, folders.length, isClosingToStack, mode, selectedFolderIdx]
   );
 
   // Keyboard navigation
@@ -707,12 +850,8 @@ export const TestBuildFolderApp: React.FC<TestBuildFolderAppProps> = ({ folders 
       }
 
       if (e.key === 'Escape') {
-        if (mode === 'open') {
-          clearOpenTimer();
-          setMode('peek');
-          openTimerRef.current = window.setTimeout(() => setMode('stack'), 280);
-        } else if (mode === 'peek') {
-          setMode('stack');
+        if (mode === 'open' || mode === 'peek') {
+          closeActiveFolder();
         }
         return;
       }
@@ -751,7 +890,7 @@ export const TestBuildFolderApp: React.FC<TestBuildFolderAppProps> = ({ folders 
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [
-    clearOpenTimer,
+    closeActiveFolder,
     currentPhoto,
     cutoutSession,
     enterPresentationMode,
@@ -834,6 +973,8 @@ export const TestBuildFolderApp: React.FC<TestBuildFolderAppProps> = ({ folders 
         if (next >= 0 && next < folders.length) {
           peekFolder(next);
         } else if (next >= folders.length) {
+          setIsClosingToStack(false);
+          setCurrentPhotoIndex(0);
           setMode('stack');
         }
       }
@@ -998,9 +1139,14 @@ export const TestBuildFolderApp: React.FC<TestBuildFolderAppProps> = ({ folders 
             const isSelected = mode !== 'stack' && idx === selectedFolderIdx;
             const isDroppedBottom = mode !== 'stack' && idx > selectedFolderIdx;
             const isFlapOpen = mode === 'open' && isSelected;
+            const showPaperRim = isSelected && !isFlapOpen && !isClosingToStack;
             const targetY = getFolderTargetY(idx);
             const zIndex = isDroppedBottom ? 50 + idx : 10 + idx;
             const folderTabHeight = (stageSize.width * folder.tabHeight) / folder.viewBoxWidth;
+            const folderBodyHeight = Math.max(
+              0,
+              stageSize.height - idx * stackStep - folderTabHeight + 4
+            );
 
             return (
               <motion.div
@@ -1009,9 +1155,9 @@ export const TestBuildFolderApp: React.FC<TestBuildFolderAppProps> = ({ folders 
                 animate={{ y: targetY }}
                 transition={{
                   type: 'spring',
-                  stiffness: 340,
-                  damping: 34,
-                  mass: 0.9,
+                  stiffness: 380,
+                  damping: 36,
+                  mass: 0.85,
                 }}
                 style={{
                   zIndex,
@@ -1054,33 +1200,32 @@ export const TestBuildFolderApp: React.FC<TestBuildFolderAppProps> = ({ folders 
                 <div
                   style={{
                     top: folderTabHeight - 1,
-                    height: Math.max(
-                      0,
-                      stageSize.height - (isSelected ? activeFolderTopY : 0) - folderTabHeight + 4
-                    ),
+                    height: folderBodyHeight,
                     backgroundColor: folder.color,
                   }}
                 onClick={() => {
-                  if (mode === 'stack' || (mode === 'peek' && isSelected)) {
+                  if (mode === 'stack' || (mode === 'peek' && isSelected && !isClosingToStack)) {
                     selectAndOpenFolder(idx);
                   }
                 }}
                 className={`pointer-events-auto absolute inset-x-0 folder-drop-shadow overflow-hidden ${
-                  mode === 'stack' || (mode === 'peek' && isSelected) ? 'cursor-pointer' : ''
+                  mode === 'stack' || (mode === 'peek' && isSelected && !isClosingToStack)
+                    ? 'cursor-pointer'
+                    : ''
                 }`}
               >
                 {/* PHOTO STACK INSIDE SELECTED FOLDER */}
                 {isSelected && (
                   <motion.div
-                    initial={false}
+                    initial={{ y: 14 }}
                     animate={{
-                      opacity: 1,
-                      y: isFlapOpen ? 0 : 18,
+                      y: isFlapOpen ? 0 : 14,
                     }}
                     transition={{
                       type: 'spring',
-                      stiffness: 340,
-                      damping: 32,
+                      stiffness: 360,
+                      damping: 34,
+                      mass: 0.85,
                     }}
                     style={{
                       paddingTop: sheetRectDims.padTop,
@@ -1088,14 +1233,18 @@ export const TestBuildFolderApp: React.FC<TestBuildFolderAppProps> = ({ folders 
                     }}
                     className="relative w-full h-full flex items-center justify-center overflow-hidden"
                   >
-                    {/* Subtle paper-stack edge rim during peek beat, fades away cleanly when open */}
+                    {/* GPU-composited paper-stack edge rim during peek beat (scaleY instead of layout height) */}
                     <motion.div
-                      initial={false}
+                      initial={{ opacity: 0, scaleY: 0 }}
                       animate={{
-                        opacity: isFlapOpen ? 0 : 1,
-                        height: isFlapOpen ? 0 : 16,
+                        opacity: showPaperRim ? 1 : 0,
+                        scaleY: showPaperRim ? 1 : 0,
                       }}
-                      transition={{ duration: 0.28, ease: [0.22, 1, 0.36, 1] }}
+                      transition={{ duration: 0.22, ease: [0.22, 1, 0.36, 1] }}
+                      style={{
+                        height: 16,
+                        transformOrigin: 'top center',
+                      }}
                       className="absolute top-0 inset-x-[14px] paper-stack-rim pointer-events-none"
                     />
 
@@ -1209,7 +1358,9 @@ export const TestBuildFolderApp: React.FC<TestBuildFolderAppProps> = ({ folders 
                         />
                       ))}
 
-                      {/* Buried static stack layers (rendered back-to-front, depth 4 -> 1) */}
+                      {/* Buried static stack layers (rendered back-to-front, depth 4 -> 1).
+                          Only depth 1 mounts its full-res image (once open settles or user interacts);
+                          deeper cards only show a 3.5px white paper rim, avoiding ~160MB of wasted decode. */}
                       {[...orderedStack]
                         .filter(({ depth }) => depth > 0)
                         .reverse()
@@ -1218,6 +1369,7 @@ export const TestBuildFolderApp: React.FC<TestBuildFolderAppProps> = ({ folders 
                           const baseScale = 1 - depth * STACK_SCALE_STEP;
                           const baseY = getStackCardY(depth, sheetRectDims.height);
                           const stackZ = 25 - depth;
+                          const shouldRenderImage = depth === 1 && depth1ImageReady;
 
                           return (
                             <motion.div
@@ -1241,12 +1393,15 @@ export const TestBuildFolderApp: React.FC<TestBuildFolderAppProps> = ({ folders 
                               }}
                               className="absolute bg-white overflow-hidden pointer-events-none shadow-[0_2px_10px_rgba(0,0,0,0.12)]"
                             >
-                              <img
-                                src={photo.src}
-                                alt=""
-                                draggable={false}
-                                className="w-full h-full object-contain block pointer-events-none select-none"
-                              />
+                              {shouldRenderImage && (
+                                <img
+                                  src={photo.src}
+                                  alt=""
+                                  draggable={false}
+                                  decoding="async"
+                                  className="w-full h-full object-contain block pointer-events-none select-none"
+                                />
+                              )}
                               <div
                                 className="absolute inset-0 pointer-events-none bg-black"
                                 style={{ opacity: Math.min(0.12, depth * 0.025) }}
@@ -1281,8 +1436,10 @@ export const TestBuildFolderApp: React.FC<TestBuildFolderAppProps> = ({ folders 
                           isLiftedInPreview={
                             previewSession !== null && previewSession.photoId === currentPhoto.id
                           }
+                          animateFromStack={hasFlippedInSession}
                           sheetRef={activeSheetRef}
                           sharedDragAbs={sharedDragAbs}
+                          onInteractStart={() => setDepth1ImageReady(true)}
                           onDragPeekDir={setDragPeekDir}
                           onSwipeCommit={flipPhoto}
                           onCutoutClick={handleCutoutClick}
@@ -1296,31 +1453,44 @@ export const TestBuildFolderApp: React.FC<TestBuildFolderAppProps> = ({ folders 
                 {isSelected && (
                   <div
                     style={{
-                      top: Math.max(8, Math.round(tabHeight * 0.55)),
+                      top: 0,
                       perspective: 1800,
                     }}
                     className="absolute inset-x-0 bottom-0 z-40 pointer-events-none"
                   >
                     <motion.div
-                      initial={false}
+                      initial={{
+                        rotateX: 0,
+                        y: 0,
+                        opacity: 1,
+                      }}
                       animate={{
                         rotateX: isFlapOpen ? -102 : 0,
-                        y: isFlapOpen ? 48 : 0,
+                        y: isFlapOpen ? 56 : showPaperRim ? 16 : 0,
                         opacity: isFlapOpen ? 0 : 1,
                       }}
                       transition={{
-                        duration: isFlapOpen ? 0.54 : 0.32,
-                        ease: isFlapOpen ? [0.22, 1, 0.36, 1] : [0.4, 0, 0.2, 1],
+                        duration: isFlapOpen ? FLAP_OPEN_DURATION_S : FLAP_CLOSE_DURATION_S,
+                        ease: isFlapOpen ? [0.22, 1, 0.36, 1] : [0.32, 0.72, 0, 1],
                       }}
+                      onAnimationStart={() => setIsFlapAnimating(true)}
+                      onAnimationComplete={() => setIsFlapAnimating(false)}
                       style={{
                         backgroundColor: folder.color,
                         transformOrigin: 'bottom center',
-                        transformStyle: 'preserve-3d',
+                        backfaceVisibility: 'hidden',
+                        WebkitBackfaceVisibility: 'hidden',
+                        willChange: isFlapAnimating ? 'transform, opacity' : 'auto',
                         pointerEvents: isFlapOpen ? 'none' : 'auto',
                       }}
-                      className="absolute inset-0 front-flap-shadow"
+                      className={`absolute inset-0 ${
+                        isClosingToStack ? '' : 'front-flap-shadow'
+                      }`}
                     >
-                      <div className="w-full h-[2px] bg-white/30" />
+                      <div
+                        className="w-full h-[2px] bg-white/30 transition-opacity duration-200"
+                        style={{ opacity: showPaperRim ? 1 : 0 }}
+                      />
                     </motion.div>
                   </div>
                 )}
