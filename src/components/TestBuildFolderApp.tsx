@@ -559,10 +559,11 @@ export const TestBuildFolderApp: React.FC<TestBuildFolderAppProps> = ({ folders 
   const activePhotos = activeFolder.photos;
   const currentPhoto = activePhotos[currentPhotoIndex] ?? activePhotos[0];
 
-  // Exact proportional SVG-derived dimensions (70 / 1400 = 0.05) — never stretched across viewports
-  const tabHeight = (stageSize.width * 70) / 1400;
-  const stackStep = tabHeight * 0.68;
-  const bottomPeekHeight = tabHeight * 0.72;
+  // Exact proportional SVG-derived dimensions (50 / 1400) — never stretched across viewports
+  const tabHeight =
+    (stageSize.width * (folders[0]?.tabHeight ?? 50)) / (folders[0]?.viewBoxWidth ?? 1400);
+  const stackStep = tabHeight;
+  const bottomPeekHeight = tabHeight;
 
   // Compute maximal 1440:1024 sheet dimensions that fit cleanly inside the open folder
   const hasLowerPeekingFolder = selectedFolderIdx < folders.length - 1;
@@ -1208,7 +1209,7 @@ export const TestBuildFolderApp: React.FC<TestBuildFolderAppProps> = ({ folders 
                     selectAndOpenFolder(idx);
                   }
                 }}
-                className={`pointer-events-auto absolute inset-x-0 folder-drop-shadow overflow-hidden ${
+                className={`pointer-events-auto absolute inset-x-0 overflow-hidden ${
                   mode === 'stack' || (mode === 'peek' && isSelected && !isClosingToStack)
                     ? 'cursor-pointer'
                     : ''
