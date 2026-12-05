@@ -31,3 +31,11 @@
 - 이미지나 코드 수정 후 반드시 아래 검증을 통과시킨다:
   1. `npx tsc --noEmit && npm run build` — 타입 에러, 빌드 오류, Workbox 프리캐시 경고 없음 확인
   2. `sips -g pixelWidth -g pixelHeight dist/assets/all-day/* dist/assets/train/*` — 모든 스프레드 해상도가 `4320 × 3072`인지 확인
+
+## 5. GitHub Pages 배포 규칙
+- **라이브 URL**: `https://outofthisweird.github.io/on-catalogue-test/`
+- `main`에 변경 사항을 커밋·푸시할 때는 **항상 `gh-pages` 브랜치도 함께 갱신·푸시**해 라이브 사이트에 즉시 반영되도록 한다.
+- 배포 빌드 명령:
+  - `VITE_BASE_PATH=/on-catalogue-test/ npm run build`
+  - `dist/` 결과물과 `.nojekyll` 파일을 `gh-pages` 브랜치 루트에 반영 후 `git push origin gh-pages` 실행
+- 배포 전 `dist/index.html`의 에셋 경로가 `/on-catalogue-test/`로 시작하는지 확인한다.
