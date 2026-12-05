@@ -8,6 +8,7 @@ import {
   type MotionValue,
   type PanInfo,
 } from 'framer-motion';
+import { Maximize2 } from 'lucide-react';
 import type {
   CutoutPhoto,
   LookbookPhoto,
@@ -21,6 +22,7 @@ import {
   type RectBox,
 } from './CutoutLightbox';
 import { QrLightbox, type QrLightboxSession } from './QrLightbox';
+import { PresentationView } from './PresentationView';
 
 interface TestBuildFolderAppProps {
   folders: TestBuildFolder[];
@@ -332,7 +334,7 @@ const ActiveTopSheet: React.FC<{
             height: `${(cutout.height / SHEET_DESIGN_H) * 100}%`,
             pointerEvents: canClickCutouts ? 'auto' : 'none',
           }}
-          className="absolute p-0 m-0 border-0 bg-transparent outline-none cursor-zoom-in transition-[background-color,box-shadow] duration-200 hover:bg-black/[0.035] hover:shadow-[inset_0_0_0_1px_rgba(0,0,0,0.16)] focus-visible:shadow-[inset_0_0_0_2px_rgba(0,0,0,0.55)]"
+          className="absolute p-0 m-0 border-0 bg-transparent outline-none cursor-zoom-in focus-visible:shadow-[inset_0_0_0_2px_rgba(0,0,0,0.55)]"
         />
       ))}
     </motion.div>
@@ -342,7 +344,6 @@ const ActiveTopSheet: React.FC<{
 export const TestBuildFolderApp: React.FC<TestBuildFolderAppProps> = ({ folders }) => {
   const [mode, setMode] = useState<StageMode>('stack');
   const [selectedFolderIdx, setSelectedFolderIdx] = useState<number>(folders.length - 1);
-  const [hoveredFolderIdx, setHoveredFolderIdx] = useState<number | null>(null);
 
   // Per-folder active photo index
   const [photoIndexMap, setPhotoIndexMap] = useState<Record<string, number>>({});
@@ -359,11 +360,15 @@ export const TestBuildFolderApp: React.FC<TestBuildFolderAppProps> = ({ folders 
   const [cutoutSession, setCutoutSession] = useState<CutoutLightboxSession | null>(null);
   // Single-click QR sticker enlarged scan lightbox session
   const [qrSession, setQrSession] = useState<QrLightboxSession | null>(null);
+  // Full-viewport presentation mode state
+  const [isPresentationMode, setIsPresentationMode] = useState(false);
+  const [presentationSlideDir, setPresentationSlideDir] = useState<-1 | 0 | 1>(0);
 
   const viewportRef = useRef<HTMLDivElement>(null);
   const stageRef = useRef<HTMLDivElement>(null);
   const deckSlotRef = useRef<HTMLDivElement>(null);
   const activeSheetRef = useRef<HTMLDivElement>(null);
+  const presentationSheetRef = useRef<HTMLDivElement>(null);
   const [stageSize, setStageSize] = useState({ width: 1024, height: 768 });
 
   const openTimerRef = useRef<number | null>(null);
@@ -483,7 +488,6 @@ export const TestBuildFolderApp: React.FC<TestBuildFolderAppProps> = ({ folders 
   const tabHeight = (stageSize.width * 70) / 1400;
   const stackStep = tabHeight * 0.62;
   const bottomPeekHeight = tabHeight * 0.62;
-  const hoverOffset = Math.max(6, Math.round(tabHeight * 0.35));
 
   // Compute maximal 1440:1024 sheet dimensions that fit cleanly inside the open folder
   const hasLowerPeekingFolder = selectedFolderIdx < folders.length - 1;
@@ -579,6 +583,42 @@ export const TestBuildFolderApp: React.FC<TestBuildFolderAppProps> = ({ folders 
     setFlyingCards((prev) => prev.filter((item) => item.flipId !== flipId));
   }, []);
 
+  const enterPresentationMode = useCallback(() => {
+    if (mode !== 'open' || previewSession || cutoutSession || qrSession) return;
+    setFlyingCards([]);
+    setDragPeekDir(0);
+    setPresentationSlideDir(0);
+    setIsPresentationMode(true);
+  }, [cutoutSession, mode, previewSession, qrSession]);
+
+  const exitPresentationMode = useCallback(() => {
+    setIsPresentationMode(false);
+  }, []);
+
+  // Within-folder circular stepping for presentation mode
+  const stepPresentationPhoto = useCallback(
+    (step: 1 | -1) => {
+      if (previewSession || cutoutSession || qrSession) return;
+      const total = activePhotos.length;
+      if (total <= 1) return;
+      const nextIdx = (currentPhotoIndex + step + total) % total;
+      setPresentationSlideDir(step);
+      setPhotoIndexMap((prev) => ({ ...prev, [activeFolder.id]: nextIdx }));
+    },
+    [activeFolder.id, activePhotos.length, currentPhotoIndex, cutoutSession, previewSession, qrSession]
+  );
+
+  const selectPresentationFolder = useCallback(
+    (idx: number) => {
+      if (previewSession || cutoutSession || qrSession) return;
+      const clamped = Math.max(0, Math.min(folders.length - 1, idx));
+      if (clamped === selectedFolderIdx) return;
+      setPresentationSlideDir(0);
+      setSelectedFolderIdx(clamped);
+    },
+    [cutoutSession, folders.length, previewSession, qrSession, selectedFolderIdx]
+  );
+
   // Seamless 2-beat physical folder opening (preserves existing FolderStackApp structure)
   const selectAndOpenFolder = useCallback(
     (idx: number) => {
@@ -638,6 +678,34 @@ export const TestBuildFolderApp: React.FC<TestBuildFolderAppProps> = ({ folders 
     const onKeyDown = (e: KeyboardEvent) => {
       if (previewSession || cutoutSession || qrSession) return;
 
+      if (isPresentationMode) {
+        if (e.key === 'Escape' || e.key === 'f' || e.key === 'F') {
+          e.preventDefault();
+          exitPresentationMode();
+          return;
+        }
+        if (e.key === 'ArrowRight' || e.key === ' ' || e.key === 'PageDown') {
+          e.preventDefault();
+          stepPresentationPhoto(1);
+        } else if (e.key === 'ArrowLeft' || e.key === 'PageUp') {
+          e.preventDefault();
+          stepPresentationPhoto(-1);
+        } else if (e.key === 'ArrowDown' && folders.length > 1) {
+          e.preventDefault();
+          selectPresentationFolder((selectedFolderIdx + 1) % folders.length);
+        } else if (e.key === 'ArrowUp' && folders.length > 1) {
+          e.preventDefault();
+          selectPresentationFolder((selectedFolderIdx - 1 + folders.length) % folders.length);
+        } else if ((e.key === 'q' || e.key === 'Q') && currentPhoto?.qrCodes?.length) {
+          e.preventDefault();
+          setQrSession({
+            photoId: currentPhoto.id,
+            qr: currentPhoto.qrCodes[0],
+          });
+        }
+        return;
+      }
+
       if (e.key === 'Escape') {
         if (mode === 'open') {
           clearOpenTimer();
@@ -650,7 +718,10 @@ export const TestBuildFolderApp: React.FC<TestBuildFolderAppProps> = ({ folders 
       }
 
       if (mode === 'open') {
-        if (e.key === 'ArrowRight' || e.key === ' ') {
+        if (e.key === 'f' || e.key === 'F') {
+          e.preventDefault();
+          enterPresentationMode();
+        } else if (e.key === 'ArrowRight' || e.key === ' ') {
           e.preventDefault();
           flipPhoto(1, -1);
         } else if (e.key === 'ArrowLeft') {
@@ -681,21 +752,27 @@ export const TestBuildFolderApp: React.FC<TestBuildFolderAppProps> = ({ folders 
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [
     clearOpenTimer,
+    currentPhoto,
     cutoutSession,
+    enterPresentationMode,
+    exitPresentationMode,
     flipPhoto,
     folders.length,
+    isPresentationMode,
     mode,
     peekFolder,
     previewSession,
     qrSession,
     selectAndOpenFolder,
+    selectPresentationFolder,
     selectedFolderIdx,
+    stepPresentationPhoto,
   ]);
 
   // Horizontal scroll to flip photos in open folder (with macOS trackpad inertia filtering)
   const handleWheel = (e: React.WheelEvent) => {
-    // Ignore trackpad pinch-zoom (handled by PinchZoomPreview) and ignore while preview, cutout, or QR lightbox is open
-    if (e.ctrlKey || previewSession || cutoutSession || qrSession) return;
+    // Ignore trackpad pinch-zoom (handled by PinchZoomPreview) and ignore while presentation, preview, cutout, or QR lightbox is open
+    if (e.ctrlKey || isPresentationMode || previewSession || cutoutSession || qrSession) return;
 
     const now = Date.now();
     const ws = wheelStateRef.current;
@@ -776,7 +853,9 @@ export const TestBuildFolderApp: React.FC<TestBuildFolderAppProps> = ({ folders 
   // Compute exact live screen rect of any cutout on the active spread (for FLIP open/close)
   const getCutoutOriginRect = useCallback(
     (cutoutId: string): RectBox | null => {
-      const slotEl = deckSlotRef.current ?? activeSheetRef.current;
+      const slotEl = isPresentationMode
+        ? presentationSheetRef.current
+        : (deckSlotRef.current ?? activeSheetRef.current);
       const cutout = currentPhoto?.cutouts?.find((c) => c.id === cutoutId);
       if (!slotEl || !cutout) return null;
       const sheetRect = slotEl.getBoundingClientRect();
@@ -788,30 +867,34 @@ export const TestBuildFolderApp: React.FC<TestBuildFolderAppProps> = ({ folders 
         height: (cutout.height / SHEET_DESIGN_H) * sheetRect.height,
       };
     },
-    [currentPhoto]
+    [currentPhoto, isPresentationMode]
   );
 
   const handleCutoutClick = useCallback(
     (cutout: CutoutPhoto, originRect: RectBox) => {
-      if (mode !== 'open' || previewSession || qrSession || !currentPhoto) return;
+      if ((!isPresentationMode && mode !== 'open') || previewSession || qrSession || !currentPhoto) {
+        return;
+      }
       setCutoutSession({
         photoId: currentPhoto.id,
         cutout,
         originRect,
       });
     },
-    [currentPhoto, mode, previewSession, qrSession]
+    [currentPhoto, isPresentationMode, mode, previewSession, qrSession]
   );
 
   const handleQrClick = useCallback(
     (qr: QrCodeItem) => {
-      if (mode !== 'open' || previewSession || cutoutSession || !currentPhoto) return;
+      if ((!isPresentationMode && mode !== 'open') || previewSession || cutoutSession || !currentPhoto) {
+        return;
+      }
       setQrSession({
         photoId: currentPhoto.id,
         qr,
       });
     },
-    [currentPhoto, cutoutSession, mode, previewSession]
+    [currentPhoto, cutoutSession, isPresentationMode, mode, previewSession]
   );
 
   const handleSelectSiblingQr = useCallback(
@@ -841,8 +924,12 @@ export const TestBuildFolderApp: React.FC<TestBuildFolderAppProps> = ({ folders 
 
   // Provide exact stationary home bounding rect for the active sheet to PinchZoomPreview
   const getActivePreviewTarget = useCallback((): PreviewSession | null => {
-    const slotEl = deckSlotRef.current ?? activeSheetRef.current;
-    if (mode !== 'open' || cutoutSession || qrSession || !slotEl || !currentPhoto) return null;
+    const slotEl = isPresentationMode
+      ? presentationSheetRef.current
+      : (deckSlotRef.current ?? activeSheetRef.current);
+    if ((!isPresentationMode && mode !== 'open') || cutoutSession || qrSession || !slotEl || !currentPhoto) {
+      return null;
+    }
     const rect = slotEl.getBoundingClientRect();
     if (rect.width <= 0 || rect.height <= 0) return null;
     return {
@@ -855,16 +942,12 @@ export const TestBuildFolderApp: React.FC<TestBuildFolderAppProps> = ({ folders 
         height: rect.height,
       },
     };
-  }, [mode, cutoutSession, qrSession, currentPhoto]);
+  }, [mode, isPresentationMode, cutoutSession, qrSession, currentPhoto]);
 
   // Folder vertical positioning: keeps earlier SVG tab labels 100% unobstructed when a front folder opens
   const getFolderTargetY = (idx: number): number => {
     if (mode === 'stack') {
-      const base = idx * stackStep;
-      if (hoveredFolderIdx !== null && idx > hoveredFolderIdx) {
-        return base + hoverOffset;
-      }
-      return base;
+      return idx * stackStep;
     }
 
     if (idx <= selectedFolderIdx) {
@@ -947,14 +1030,6 @@ export const TestBuildFolderApp: React.FC<TestBuildFolderAppProps> = ({ folders 
                     role="button"
                     tabIndex={0}
                     aria-label={folder.name}
-                    onMouseEnter={() => {
-                      if (mode === 'stack' && hoveredFolderIdx !== idx) {
-                        setHoveredFolderIdx(idx);
-                      }
-                    }}
-                    onMouseLeave={() => {
-                      if (mode === 'stack') setHoveredFolderIdx(null);
-                    }}
                     onClick={() => selectAndOpenFolder(idx)}
                     onKeyDown={(e) => {
                       if (e.key === 'Enter' || e.key === ' ') {
@@ -1095,7 +1170,6 @@ export const TestBuildFolderApp: React.FC<TestBuildFolderAppProps> = ({ folders 
                                       }}
                                       initial={{ opacity: 0, scale: 0.84, x: tx, rotate: rot }}
                                       animate={{ opacity: 1, scale: 1, x: tx, rotate: rot }}
-                                      whileHover={{ scale: 1.1, rotate: rot * 0.35 }}
                                       whileTap={{ scale: 0.96 }}
                                       transition={{
                                         type: 'spring',
@@ -1190,6 +1264,7 @@ export const TestBuildFolderApp: React.FC<TestBuildFolderAppProps> = ({ folders 
                           sheetHeight={sheetRectDims.height}
                           canDrag={
                             isFlapOpen &&
+                            !isPresentationMode &&
                             !previewSession &&
                             !cutoutSession &&
                             !qrSession &&
@@ -1197,6 +1272,7 @@ export const TestBuildFolderApp: React.FC<TestBuildFolderAppProps> = ({ folders 
                           }
                           canClickCutouts={
                             isFlapOpen &&
+                            !isPresentationMode &&
                             !previewSession &&
                             !cutoutSession &&
                             !qrSession &&
@@ -1252,12 +1328,63 @@ export const TestBuildFolderApp: React.FC<TestBuildFolderAppProps> = ({ folders 
             </motion.div>
           );
         })}
+          {/* Minimal presentation mode entry trigger in the open top-right tab-bar space */}
+          <AnimatePresence>
+            {mode === 'open' && !isPresentationMode && (
+              <motion.div
+                initial={{ opacity: 0, y: -4 }}
+                animate={{ opacity: 1, y: 0 }}
+                exit={{ opacity: 0, y: -4 }}
+                transition={{ duration: 0.2, ease: [0.22, 1, 0.36, 1] }}
+                style={{ height: Math.max(36, tabHeight) }}
+                className="absolute top-0 right-0 z-[70] flex items-center pr-0.5 pointer-events-none"
+              >
+                <button
+                  type="button"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    enterPresentationMode();
+                  }}
+                  aria-label="프레젠테이션 모드로 보기"
+                  className="pointer-events-auto flex items-center gap-1.5 h-8 sm:h-9 px-3 rounded-full bg-black/[0.05] active:bg-black/[0.15] border border-black/[0.09] text-black/80 transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-black/60"
+                >
+                  <Maximize2 className="w-3.5 h-3.5 shrink-0" />
+                  <span className="text-[10.5px] font-semibold tracking-[0.12em] uppercase">
+                    Present
+                  </span>
+                </button>
+              </motion.div>
+            )}
+          </AnimatePresence>
         </div>
       </div>
 
+      {/* Full-viewport edge-to-edge presentation mode */}
+      <AnimatePresence>
+        {isPresentationMode && (
+          <PresentationView
+            folders={folders}
+            selectedFolderIdx={selectedFolderIdx}
+            currentPhotoIndex={currentPhotoIndex}
+            slideDirection={presentationSlideDir}
+            isMultiTouch={isMultiTouch}
+            isLiftedInPreview={
+              previewSession !== null && previewSession.photoId === currentPhoto?.id
+            }
+            isBlockedByOverlay={Boolean(previewSession || cutoutSession || qrSession)}
+            sheetRef={presentationSheetRef}
+            onStepPhoto={stepPresentationPhoto}
+            onSelectFolder={selectPresentationFolder}
+            onCutoutClick={handleCutoutClick}
+            onOpenQr={handleQrClick}
+            onExit={exitPresentationMode}
+          />
+        )}
+      </AnimatePresence>
+
       {/* Zero-chrome pinch-to-zoom top-layer preview */}
       <PinchZoomPreview
-        enabled={mode === 'open' && !cutoutSession && !qrSession}
+        enabled={(mode === 'open' || isPresentationMode) && !cutoutSession && !qrSession}
         getActiveTarget={getActivePreviewTarget}
         session={previewSession}
         onSessionChange={setPreviewSession}
