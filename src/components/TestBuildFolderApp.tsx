@@ -1144,10 +1144,14 @@ export const TestBuildFolderApp: React.FC<TestBuildFolderAppProps> = ({ folders 
             const targetY = getFolderTargetY(idx);
             const zIndex = isDroppedBottom ? 50 + idx : 10 + idx;
             const folderTabHeight = (stageSize.width * folder.tabHeight) / folder.viewBoxWidth;
+            const folderCapHeight = (stageSize.width * folder.capHeight) / folder.viewBoxWidth;
+            const folderCornerRadius = (stageSize.width * 32) / folder.viewBoxWidth;
             const folderBodyHeight = Math.max(
               0,
-              stageSize.height - idx * stackStep - folderTabHeight + 4
+              stageSize.height - idx * stackStep - folderTabHeight
             );
+            const bodyCanOpen =
+              mode === 'stack' || (mode === 'peek' && isSelected && !isClosingToStack);
 
             return (
               <motion.div
@@ -1166,18 +1170,33 @@ export const TestBuildFolderApp: React.FC<TestBuildFolderAppProps> = ({ folders 
                 }}
                 className="absolute inset-x-0 top-0 pointer-events-none"
               >
-                {/* EXACT ATTACHED SVG TAB HEADER (Group 118.svg / Group 119.svg) — strictly uniform scale */}
+                {/* EXACT FIGMA ROUNDED UNION TOP CAP (Group 118..122.svg) — uniform scale, zero distortion */}
                 <svg
-                  viewBox={`0 0 ${folder.viewBoxWidth} ${folder.tabHeight}`}
-                  preserveAspectRatio="xMinYMid meet"
-                  style={{ height: folderTabHeight }}
-                  className="block w-full pointer-events-none select-none"
+                  viewBox={`0 0 ${folder.viewBoxWidth} ${folder.capHeight}`}
+                  preserveAspectRatio="xMinYMin meet"
+                  style={{ height: folderCapHeight }}
+                  className="block w-full pointer-events-none select-none overflow-visible"
                 >
+                  <path
+                    d={folder.capPath}
+                    fill={folder.color}
+                    onClick={() => {
+                      if (bodyCanOpen) {
+                        selectAndOpenFolder(idx);
+                      }
+                    }}
+                    className={
+                      bodyCanOpen ? 'pointer-events-auto cursor-pointer' : 'pointer-events-none'
+                    }
+                  />
                   <g
                     role="button"
                     tabIndex={0}
                     aria-label={folder.name}
-                    onClick={() => selectAndOpenFolder(idx)}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      selectAndOpenFolder(idx);
+                    }}
                     onKeyDown={(e) => {
                       if (e.key === 'Enter' || e.key === ' ') {
                         e.preventDefault();
@@ -1190,31 +1209,46 @@ export const TestBuildFolderApp: React.FC<TestBuildFolderAppProps> = ({ folders 
                       x={folder.tabX}
                       y={0}
                       width={folder.tabWidth}
-                      height={folder.tabHeight}
-                      fill={folder.color}
+                      height={folder.tabHeight + 4}
+                      rx={18}
+                      fill="transparent"
                     />
                     <path d={folder.labelPath} fill="#000000" />
                   </g>
                 </svg>
 
-                {/* SOLID COLORED FOLDER BODY (aligned seamlessly below SVG tab) */}
+                {/* SOLID COLORED FOLDER BODY (aligned seamlessly 1px below rounded Union cap) */}
                 <div
                   style={{
-                    top: folderTabHeight - 1,
-                    height: folderBodyHeight,
+                    top: folderCapHeight - 1,
+                    height: Math.max(
+                      0,
+                      stageSize.height - idx * stackStep - folderCapHeight + 1
+                    ),
                     backgroundColor: folder.color,
+                    borderBottomLeftRadius: folderCornerRadius,
+                    borderBottomRightRadius: folderCornerRadius,
                   }}
-                onClick={() => {
-                  if (mode === 'stack' || (mode === 'peek' && isSelected && !isClosingToStack)) {
-                    selectAndOpenFolder(idx);
-                  }
-                }}
-                className={`pointer-events-auto absolute inset-x-0 overflow-hidden ${
-                  mode === 'stack' || (mode === 'peek' && isSelected && !isClosingToStack)
-                    ? 'cursor-pointer'
-                    : ''
-                }`}
-              >
+                  onClick={() => {
+                    if (bodyCanOpen) {
+                      selectAndOpenFolder(idx);
+                    }
+                  }}
+                  className={`pointer-events-auto absolute inset-x-0 overflow-hidden ${
+                    bodyCanOpen ? 'cursor-pointer' : ''
+                  }`}
+                />
+
+                {/* OPEN FOLDER INTERIOR LAYER (starts cleanly at y = folderTabHeight) */}
+                <div
+                  style={{
+                    top: folderTabHeight,
+                    height: folderBodyHeight,
+                    borderBottomLeftRadius: folderCornerRadius,
+                    borderBottomRightRadius: folderCornerRadius,
+                  }}
+                  className="pointer-events-none absolute inset-x-0 overflow-hidden"
+                >
                 {/* PHOTO STACK INSIDE SELECTED FOLDER */}
                 {isSelected && (
                   <motion.div
@@ -1256,7 +1290,7 @@ export const TestBuildFolderApp: React.FC<TestBuildFolderAppProps> = ({ folders 
                         width: sheetRectDims.width,
                         height: sheetRectDims.height,
                       }}
-                      className="relative flex items-center justify-center"
+                      className="relative flex items-center justify-center pointer-events-auto"
                     >
                       {/* PER-PAGE QR CODE STICKERS IN THE LEFT FOLDER MARGIN */}
                       {isFlapOpen && sheetRectDims.leftMargin > 28 && (
@@ -1454,7 +1488,7 @@ export const TestBuildFolderApp: React.FC<TestBuildFolderAppProps> = ({ folders 
                 {isSelected && (
                   <div
                     style={{
-                      top: 0,
+                      top: Math.max(0, folderCapHeight - folderTabHeight - 1),
                       perspective: 1800,
                     }}
                     className="absolute inset-x-0 bottom-0 z-40 pointer-events-none"
@@ -1478,6 +1512,8 @@ export const TestBuildFolderApp: React.FC<TestBuildFolderAppProps> = ({ folders 
                       onAnimationComplete={() => setIsFlapAnimating(false)}
                       style={{
                         backgroundColor: folder.color,
+                        borderBottomLeftRadius: folderCornerRadius,
+                        borderBottomRightRadius: folderCornerRadius,
                         transformOrigin: 'bottom center',
                         backfaceVisibility: 'hidden',
                         WebkitBackfaceVisibility: 'hidden',
