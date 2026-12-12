@@ -6,9 +6,10 @@ import {
   type PanInfo,
 } from 'framer-motion';
 import {
-  ArrowLeftRight,
+  Check,
   ChevronLeft,
   ChevronRight,
+  ChevronUp,
   QrCode,
   X,
 } from 'lucide-react';
@@ -224,6 +225,7 @@ export const PresentationView: React.FC<PresentationViewProps> = ({
   }));
 
   const [hudVisible, setHudVisible] = useState(true);
+  const [isCategoryMenuOpen, setIsCategoryMenuOpen] = useState(false);
   const hideTimerRef = useRef<number | null>(null);
 
   const wheelStateRef = useRef({
@@ -276,6 +278,11 @@ export const PresentationView: React.FC<PresentationViewProps> = ({
   }, [scheduleAutoHide]);
 
   const toggleHud = useCallback(() => {
+    if (isCategoryMenuOpen) {
+      setIsCategoryMenuOpen(false);
+      wakeHud();
+      return;
+    }
     setHudVisible((prev) => {
       const next = !prev;
       if (next) {
@@ -285,13 +292,42 @@ export const PresentationView: React.FC<PresentationViewProps> = ({
       }
       return next;
     });
-  }, [clearHideTimer, scheduleAutoHide]);
+  }, [clearHideTimer, isCategoryMenuOpen, scheduleAutoHide, wakeHud]);
 
-  // Brief HUD reveal when entering presentation mode
+  // Keep HUD visible while category menu is open; resume auto-hide once closed
   useEffect(() => {
-    scheduleAutoHide();
+    if (isCategoryMenuOpen) {
+      setHudVisible(true);
+      clearHideTimer();
+      return;
+    }
+    if (hudVisible && !isBlockedByOverlay) {
+      scheduleAutoHide();
+    }
     return () => clearHideTimer();
-  }, [scheduleAutoHide, clearHideTimer]);
+  }, [isCategoryMenuOpen, hudVisible, isBlockedByOverlay, scheduleAutoHide, clearHideTimer]);
+
+  // Close category popup if another overlay opens or HUD hides
+  useEffect(() => {
+    if (isBlockedByOverlay || !hudVisible) {
+      setIsCategoryMenuOpen(false);
+    }
+  }, [isBlockedByOverlay, hudVisible]);
+
+  // Close category popup on Escape before exiting presentation mode
+  useEffect(() => {
+    if (!isCategoryMenuOpen) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        e.stopImmediatePropagation();
+        setIsCategoryMenuOpen(false);
+        wakeHud();
+      }
+    };
+    window.addEventListener('keydown', onKeyDown, true);
+    return () => window.removeEventListener('keydown', onKeyDown, true);
+  }, [isCategoryMenuOpen, wakeHud]);
 
   // Compute edge-to-edge 1440:1024 spread dimensions within the full viewport
   const sheetDims = useMemo(() => {
@@ -309,7 +345,7 @@ export const PresentationView: React.FC<PresentationViewProps> = ({
 
   const handleWheel = (e: React.WheelEvent) => {
     e.stopPropagation();
-    if (e.ctrlKey || isBlockedByOverlay || totalPhotos <= 1) return;
+    if (e.ctrlKey || isBlockedByOverlay || isCategoryMenuOpen || totalPhotos <= 1) return;
 
     const absX = Math.abs(e.deltaX);
     const absY = Math.abs(e.deltaY);
@@ -347,10 +383,14 @@ export const PresentationView: React.FC<PresentationViewProps> = ({
     }
   };
 
-  const handleSwitchFolder = () => {
+  const handleToggleCategoryMenu = () => {
     if (folders.length <= 1) return;
-    const nextIdx = (selectedFolderIdx + 1) % folders.length;
-    onSelectFolder(nextIdx);
+    setIsCategoryMenuOpen((prev) => !prev);
+  };
+
+  const handleSelectCategory = (idx: number) => {
+    onSelectFolder(idx);
+    setIsCategoryMenuOpen(false);
     wakeHud();
   };
 
@@ -391,8 +431,8 @@ export const PresentationView: React.FC<PresentationViewProps> = ({
               width={sheetDims.width}
               height={sheetDims.height}
               direction={slideDirection}
-              canDrag={canInteract && totalPhotos > 1}
-              canClickCutouts={canInteract}
+              canDrag={canInteract && !isCategoryMenuOpen && totalPhotos > 1}
+              canClickCutouts={canInteract && !isCategoryMenuOpen}
               isLiftedInPreview={isLiftedInPreview}
               onSwipeCommit={(step) => {
                 onStepPhoto(step);
@@ -403,6 +443,19 @@ export const PresentationView: React.FC<PresentationViewProps> = ({
           )}
         </AnimatePresence>
       </div>
+
+      {/* Transparent click-outside backdrop while category picker popup is open */}
+      {showHud && isCategoryMenuOpen && (
+        <div
+          aria-hidden="true"
+          onClick={(e) => {
+            e.stopPropagation();
+            setIsCategoryMenuOpen(false);
+            wakeHud();
+          }}
+          className="fixed inset-0 z-[84]"
+        />
+      )}
 
       {/* Auto-hide minimal Swiss floating HUD capsule */}
       <AnimatePresence>
@@ -416,14 +469,69 @@ export const PresentationView: React.FC<PresentationViewProps> = ({
             style={{
               bottom: 'max(20px, calc(env(safe-area-inset-bottom, 0px) + 14px))',
             }}
-            className="fixed left-1/2 -translate-x-1/2 z-[85] flex items-center gap-1 h-12 px-2 rounded-full bg-neutral-950/86 text-white backdrop-blur-md border border-white/12 shadow-[0_12px_36px_rgba(0,0,0,0.24)]"
+            className="fixed left-1/2 -translate-x-1/2 z-[85]"
           >
-            {/* Folder switcher */}
+            {/* Compact category picker popover */}
+            <AnimatePresence>
+              {isCategoryMenuOpen && folders.length > 1 && (
+                <motion.div
+                  role="listbox"
+                  aria-label="카테고리 선택"
+                  initial={{ opacity: 0, y: 8, scale: 0.96 }}
+                  animate={{ opacity: 1, y: 0, scale: 1 }}
+                  exit={{ opacity: 0, y: 6, scale: 0.96 }}
+                  transition={{ duration: 0.18, ease: [0.22, 1, 0.36, 1] }}
+                  style={{ transformOrigin: 'bottom left' }}
+                  className="absolute bottom-[calc(100%+10px)] left-0 min-w-[184px] p-1.5 rounded-2xl bg-neutral-950/92 text-white backdrop-blur-md border border-white/12 shadow-[0_14px_40px_rgba(0,0,0,0.32)] flex flex-col gap-0.5"
+                >
+                  {folders.map((folder, idx) => {
+                    const isSelected = idx === selectedFolderIdx;
+                    return (
+                      <button
+                        key={folder.id}
+                        type="button"
+                        role="option"
+                        aria-selected={isSelected}
+                        onClick={() => handleSelectCategory(idx)}
+                        className={`flex items-center justify-between gap-3 w-full h-9 px-3 rounded-xl text-left transition-colors cursor-pointer outline-none ${
+                          isSelected
+                            ? 'bg-white/15 text-white'
+                            : 'text-white/75 hover:bg-white/10 hover:text-white active:bg-white/18'
+                        }`}
+                      >
+                        <span className="flex items-center gap-2.5 min-w-0">
+                          <span
+                            className="w-2.5 h-2.5 rounded-full shrink-0"
+                            style={{ backgroundColor: folder.color }}
+                          />
+                          <span className="text-[11px] font-semibold tracking-[0.1em] uppercase whitespace-nowrap">
+                            {folder.name}
+                          </span>
+                        </span>
+                        {isSelected && (
+                          <Check className="w-3.5 h-3.5 text-white/90 shrink-0" />
+                        )}
+                      </button>
+                    );
+                  })}
+                </motion.div>
+              )}
+            </AnimatePresence>
+
+            {/* Bottom HUD capsule bar */}
+            <div className="flex items-center gap-1 h-12 px-2 rounded-full bg-neutral-950/86 text-white backdrop-blur-md border border-white/12 shadow-[0_12px_36px_rgba(0,0,0,0.24)]">
+            {/* Folder category menu trigger */}
             <button
               type="button"
-              onClick={handleSwitchFolder}
-              aria-label={`폴더 전환 (현재: ${activeFolder.name})`}
-              className="flex items-center gap-2 h-9 pl-3 pr-2.5 rounded-full active:bg-white/18 transition-colors cursor-pointer outline-none"
+              onClick={handleToggleCategoryMenu}
+              aria-expanded={isCategoryMenuOpen}
+              aria-haspopup="listbox"
+              aria-label={`카테고리 선택 (현재: ${activeFolder.name})`}
+              className={`flex items-center gap-2 h-9 pl-3 pr-2.5 rounded-full transition-colors cursor-pointer outline-none ${
+                isCategoryMenuOpen
+                  ? 'bg-white/15 text-white'
+                  : 'hover:bg-white/10 active:bg-white/18'
+              }`}
             >
               <span
                 className="w-2.5 h-2.5 rounded-full shrink-0"
@@ -433,7 +541,11 @@ export const PresentationView: React.FC<PresentationViewProps> = ({
                 {activeFolder.name}
               </span>
               {folders.length > 1 && (
-                <ArrowLeftRight className="w-3.5 h-3.5 text-white/55 shrink-0" />
+                <ChevronUp
+                  className={`w-3.5 h-3.5 text-white/60 shrink-0 transition-transform duration-200 ${
+                    isCategoryMenuOpen ? 'rotate-180 text-white/90' : ''
+                  }`}
+                />
               )}
             </button>
 
@@ -444,6 +556,7 @@ export const PresentationView: React.FC<PresentationViewProps> = ({
               <button
                 type="button"
                 onClick={() => {
+                  setIsCategoryMenuOpen(false);
                   onStepPhoto(-1);
                   wakeHud();
                 }}
@@ -458,6 +571,7 @@ export const PresentationView: React.FC<PresentationViewProps> = ({
               <button
                 type="button"
                 onClick={() => {
+                  setIsCategoryMenuOpen(false);
                   onStepPhoto(1);
                   wakeHud();
                 }}
@@ -475,6 +589,7 @@ export const PresentationView: React.FC<PresentationViewProps> = ({
                 <button
                   type="button"
                   onClick={() => {
+                    setIsCategoryMenuOpen(false);
                     onOpenQr(qrCodes[0]);
                   }}
                   aria-label={`QR 코드 보기 (${qrCodes.length}개)`}
@@ -500,6 +615,7 @@ export const PresentationView: React.FC<PresentationViewProps> = ({
             >
               <X className="w-4 h-4" />
             </button>
+            </div>
           </motion.div>
         )}
       </AnimatePresence>
