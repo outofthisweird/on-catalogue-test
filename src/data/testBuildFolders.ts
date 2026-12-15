@@ -69,7 +69,7 @@ export const TEST_BUILD_FOLDERS: TestBuildFolder[] = [
     labelPath:
       'M32.015 11.87H38L50.375 44H44.345L41.33 35.495H28.505L25.49 44H19.685L32.015 11.87ZM35.03 17.405H34.895L30.035 31.22H39.845L35.03 17.405ZM53.4347 11.87H59.0597V39.14H75.3946V44H53.4347V11.87ZM79.2745 11.87H84.8995V39.14H101.234V44H79.2745V11.87ZM117.639 11.87H131.184C139.689 11.87 145.134 17.9 145.134 27.935C145.134 38.15 139.689 44 131.094 44H117.639V11.87ZM123.264 39.41H129.024C136.269 39.41 139.509 35.855 139.509 27.935C139.509 21.41 137.394 16.46 129.069 16.46H123.264V39.41ZM158.709 11.87H164.694L177.069 44H171.039L168.024 35.495H155.199L152.184 44H146.379L158.709 11.87ZM161.724 17.405H161.589L156.729 31.22H166.539L161.724 17.405ZM173.099 11.87H179.624L188.129 26.27L196.499 11.87H202.799L190.784 31.4V44H185.159V31.4L173.099 11.87Z',
     photos: [
-      { id: 'ad-cover', src: assetUrl('assets/all-day/AD-v4.jpg') },
+      { id: 'ad-cover', src: assetUrl('assets/all-day/AD-v5.jpg') },
       {
         id: 'ad-17',
         src: assetUrl('assets/all-day/AD17.M-v3.jpg'),
@@ -263,25 +263,25 @@ export const TEST_BUILD_FOLDERS: TestBuildFolder[] = [
       },
       {
         id: 'ad-20',
-        src: assetUrl('assets/all-day/AD20.W-v3.jpg'),
+        src: assetUrl('assets/all-day/AD20.W-v4.jpg'),
         cutouts: [
           {
             id: 'ad20-portrait',
-            src: assetUrl('assets/cutouts/ad20-portrait.jpg'),
+            src: assetUrl('assets/cutouts/ad20-portrait-v2.jpg'),
             x: 0,
             y: 0,
             width: 380,
             height: 677,
-            label: 'Core Headband & Ruched Lightweight Jacket',
+            label: 'Core Headband & Half-Zip Anorak (Antler | black)',
           },
           {
             id: 'ad20-wall',
-            src: assetUrl('assets/cutouts/ad20-wall.jpg'),
+            src: assetUrl('assets/cutouts/ad20-wall-v2.jpg'),
             x: 501,
             y: 624,
             width: 721,
             height: 336,
-            label: 'Ruched Lightweight Jacket (Lynx)',
+            label: 'Half-Zip Anorak (Antler | black)',
           },
           {
             id: 'ad20-sneakers',
