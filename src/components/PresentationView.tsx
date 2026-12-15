@@ -19,11 +19,10 @@ import type {
   QrCodeItem,
   TestBuildFolder,
 } from '../data/testBuildFolders';
+import { computePresentationSheet, SHEET_DESIGN_H, SHEET_DESIGN_W } from '../lib/sheetLayout';
+import { BitmapCanvas } from './BitmapCanvas';
 import type { RectBox } from './CutoutLightbox';
 
-const SHEET_DESIGN_W = 1440;
-const SHEET_DESIGN_H = 1024;
-const SHEET_ASPECT = SHEET_DESIGN_W / SHEET_DESIGN_H;
 const HUD_AUTO_HIDE_MS = 2800;
 
 interface PresentationViewProps {
@@ -150,12 +149,7 @@ const PresentationSlide: React.FC<{
       }}
       className="absolute inset-0 bg-white overflow-hidden select-none touch-none"
     >
-      <img
-        src={photo.src}
-        alt=""
-        draggable={false}
-        className="w-full h-full object-contain block pointer-events-none select-none"
-      />
+      <BitmapCanvas src={photo.src} width={width} height={height} />
 
       {photo.cutouts?.map((cutout) => (
         <button
@@ -330,18 +324,7 @@ export const PresentationView: React.FC<PresentationViewProps> = ({
   }, [isCategoryMenuOpen, wakeHud]);
 
   // Compute edge-to-edge 1440:1024 spread dimensions within the full viewport
-  const sheetDims = useMemo(() => {
-    let width = viewport.width;
-    let height = width / SHEET_ASPECT;
-    if (height > viewport.height) {
-      height = viewport.height;
-      width = height * SHEET_ASPECT;
-    }
-    return {
-      width: Math.max(1, Math.round(width)),
-      height: Math.max(1, Math.round(height)),
-    };
-  }, [viewport.width, viewport.height]);
+  const sheetDims = useMemo(() => computePresentationSheet(viewport), [viewport]);
 
   const handleWheel = (e: React.WheelEvent) => {
     e.stopPropagation();

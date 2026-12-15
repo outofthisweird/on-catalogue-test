@@ -1,6 +1,8 @@
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { motion } from 'framer-motion';
 import type { CutoutPhoto } from '../data/testBuildFolders';
+import { SHEET_DESIGN_H, SHEET_DESIGN_W } from '../lib/sheetLayout';
+import { BitmapCanvas } from './BitmapCanvas';
 
 export interface RectBox {
   left: number;
@@ -17,6 +19,8 @@ export interface CutoutLightboxSession {
 
 interface CutoutLightboxProps {
   session: CutoutLightboxSession | null;
+  /** Spread the cutouts belong to; its pixels stand in until the cutout itself is decoded */
+  spreadSrc: string;
   /** All cutouts on the current spread (enables Left/Right keyboard stepping) */
   siblings: CutoutPhoto[];
   /** Look up the live DOMRect for a cutout id on the current spread (for accurate return animation) */
@@ -68,6 +72,7 @@ function computeFlipDelta(origin: RectBox, target: RectBox) {
 
 export const CutoutLightbox: React.FC<CutoutLightboxProps> = ({
   session,
+  spreadSrc,
   siblings,
   getOriginRect,
   onSelectCutout,
@@ -234,11 +239,17 @@ export const CutoutLightbox: React.FC<CutoutLightboxProps> = ({
         }}
         className="overflow-hidden bg-white"
       >
-        <img
+        <BitmapCanvas
           src={session.cutout.src}
-          alt={session.cutout.label || ''}
-          draggable={false}
-          className="w-full h-full object-cover block pointer-events-none select-none"
+          width={targetRect.width}
+          height={targetRect.height}
+          placeholder={{
+            src: spreadSrc,
+            x: session.cutout.x / SHEET_DESIGN_W,
+            y: session.cutout.y / SHEET_DESIGN_H,
+            width: session.cutout.width / SHEET_DESIGN_W,
+            height: session.cutout.height / SHEET_DESIGN_H,
+          }}
         />
       </motion.div>
     </div>

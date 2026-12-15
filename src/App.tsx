@@ -1,8 +1,15 @@
-import React from 'react';
-import { FOLDERS } from './data/binders';
-import { FolderStackApp } from './components/FolderStackApp';
+import React, { lazy, Suspense } from 'react';
 import { TEST_BUILD_FOLDERS } from './data/testBuildFolders';
 import { TestBuildFolderApp } from './components/TestBuildFolderApp';
+
+// Only downloaded for ?legacy=1
+const LegacyApp = lazy(async () => {
+  const [{ FolderStackApp }, { FOLDERS }] = await Promise.all([
+    import('./components/FolderStackApp'),
+    import('./data/binders'),
+  ]);
+  return { default: () => <FolderStackApp folders={FOLDERS} /> };
+});
 
 export const App: React.FC = () => {
   const isLegacy =
@@ -10,7 +17,11 @@ export const App: React.FC = () => {
     new URLSearchParams(window.location.search).get('legacy') === '1';
 
   if (isLegacy) {
-    return <FolderStackApp folders={FOLDERS} />;
+    return (
+      <Suspense fallback={null}>
+        <LegacyApp />
+      </Suspense>
+    );
   }
 
   return <TestBuildFolderApp folders={TEST_BUILD_FOLDERS} />;

@@ -7,11 +7,14 @@ const base = process.env.VITE_BASE_PATH || '/';
 
 export default defineConfig({
   base,
+  worker: { format: 'es' },
   plugins: [
     react(),
     tailwindcss(),
     VitePWA({
       registerType: 'autoUpdate',
+      // Registered from src/lib/registerServiceWorker.ts once the display images are ready
+      injectRegister: false,
       manifest: {
         name: 'ON ARCHIVE — Store Lookbook Zine',
         short_name: 'ON ARCHIVE',

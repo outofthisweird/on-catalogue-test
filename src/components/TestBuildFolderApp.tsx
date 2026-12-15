@@ -23,6 +23,23 @@ import {
 } from './CutoutLightbox';
 import { QrLightbox, type QrLightboxSession } from './QrLightbox';
 import { PresentationView } from './PresentationView';
+import { BitmapCanvas } from './BitmapCanvas';
+import {
+  devicePixels,
+  holdPrefetch,
+  setPrefetchWindow,
+  warmDisplayBytes,
+  type BitmapSpec,
+} from '../lib/bitmapStore';
+import {
+  computeFolderSheetLayout,
+  computePresentationSheet,
+  SHEET_DESIGN_H,
+  SHEET_DESIGN_W,
+  STACK_PEEK_PX,
+  type Size,
+} from '../lib/sheetLayout';
+import { registerServiceWorker } from '../lib/registerServiceWorker';
 
 interface TestBuildFolderAppProps {
   folders: TestBuildFolder[];
@@ -42,10 +59,6 @@ interface FlyingCardState {
 }
 
 const IPAD_LANDSCAPE_ASPECT = 4 / 3;
-const SHEET_DESIGN_W = 1440;
-const SHEET_DESIGN_H = 1024;
-const SHEET_ASPECT = SHEET_DESIGN_W / SHEET_DESIGN_H;
-const STACK_PEEK_PX = 3.5;
 const STACK_SCALE_STEP = 0.012;
 
 // Synchronized folder transition timings (settle timers strictly exceed animation durations)
@@ -54,6 +67,8 @@ const FLAP_CLOSE_DURATION_S = 0.26;
 const FLAP_CLOSE_SETTLE_MS = 275;
 const FOLDER_SLIDE_BEAT_MS = 250;
 const DEPTH1_WARM_DELAY_MS = 500;
+// Image prefetching stays paused until every open / flip / slide animation has come to rest
+const MOTION_SETTLE_MS = 560;
 
 // Compensate for center-origin scale shrinkage so each deeper sheet's top edge peeks cleanly above the front sheet
 const getStackCardY = (depth: number, sheetHeight: number) => {
@@ -147,13 +162,7 @@ const FlyingDeckCard: React.FC<{
       }}
       className="absolute bg-white pointer-events-none select-none overflow-hidden shadow-[0_8px_28px_rgba(0,0,0,0.16)]"
     >
-      <img
-        src={card.photo.src}
-        alt=""
-        draggable={false}
-        decoding="async"
-        className="w-full h-full object-contain block pointer-events-none select-none"
-      />
+      <BitmapCanvas src={card.photo.src} width={sheetWidth} height={sheetHeight} />
       <div
         className="absolute inset-0 pointer-events-none bg-black transition-opacity duration-200"
         style={{ opacity: behind ? 0.1 : 0 }}
@@ -304,13 +313,7 @@ const ActiveTopSheet: React.FC<{
       onDragEnd={handleDragEnd}
       className="absolute bg-white overflow-hidden sheet-elevation cursor-grab active:cursor-grabbing"
     >
-      <img
-        src={photo.src}
-        alt=""
-        draggable={false}
-        decoding="async"
-        className="w-full h-full object-contain block pointer-events-none select-none"
-      />
+      <BitmapCanvas src={photo.src} width={sheetWidth} height={sheetHeight} />
 
       {/* Interactive rectangular cutout photo hotspots (excludes transparent 누끼 shots) */}
       {photo.cutouts?.map((cutout) => (
@@ -396,11 +399,12 @@ export const TestBuildFolderApp: React.FC<TestBuildFolderAppProps> = ({ folders 
   const deckSlotRef = useRef<HTMLDivElement>(null);
   const activeSheetRef = useRef<HTMLDivElement>(null);
   const presentationSheetRef = useRef<HTMLDivElement>(null);
-  const [stageSize, setStageSize] = useState({ width: 1024, height: 768 });
+  const [stageSize, setStageSize] = useState<Size>({ width: 1024, height: 768 });
+  const [isStageMeasured, setIsStageMeasured] = useState(false);
 
   const openTimerRef = useRef<number | null>(null);
   const openingTargetRef = useRef<number | null>(null);
-  const preloadedImagesRef = useRef<Map<string, HTMLImageElement>>(new Map());
+  const qrImagesRef = useRef<HTMLImageElement[]>([]);
   const flipSeqRef = useRef(0);
 
   // Trackpad horizontal scroll gesture & inertia tracking
@@ -417,65 +421,32 @@ export const TestBuildFolderApp: React.FC<TestBuildFolderAppProps> = ({ folders 
   const sharedDragAbs = useMotionValue(0);
   const nextScaleFromDrag = useTransform(sharedDragAbs, [0, 240], [1 - STACK_SCALE_STEP, 1]);
 
-  // Preload cover spreads first and retain Image refs so opening any folder is instant,
-  // then quietly stagger-warm remaining spreads, cutouts, and QR stickers without blocking animations
+  // Quietly download the light display images (current bytes stay in worker memory), then let the
+  // service worker fill the offline cache so it never competes with what is on screen
   useEffect(() => {
-    const cache = preloadedImagesRef.current;
-    const timers: number[] = [];
-
-    const warmImage = (src: string, decode = false) => {
-      if (cache.has(src)) return;
-      const img = new Image();
-      img.decoding = 'async';
-      img.src = src;
-      cache.set(src, img);
-      if (decode && typeof img.decode === 'function') {
-        img.decode().catch(() => {});
-      }
-    };
-
-    // Priority 1: cover images (index 0 of every folder)
-    folders.forEach((folder) => {
-      const cover = folder.photos[0];
-      if (cover) {
-        warmImage(cover.src, true);
-      }
+    let cancelled = false;
+    const covers = folders.map((folder) => folder.photos[0].src);
+    const rest = folders.flatMap((folder) => folder.photos.slice(1).map((photo) => photo.src));
+    warmDisplayBytes([...covers, ...rest]).then(() => {
+      if (!cancelled) registerServiceWorker();
     });
 
-    // Priority 2: remaining spreads staggered so decode cache is never thrashed
-    const secondarySpreads: string[] = [];
-    folders.forEach((folder) => {
-      folder.photos.slice(1).forEach((photo) => {
-        secondarySpreads.push(photo.src);
+    // QR stickers are ~10KB each: keep them all loaded
+    const stickers = folders.flatMap((folder) =>
+      folder.photos.flatMap((photo) => photo.qrCodes?.map((qr) => qr.src) ?? [])
+    );
+    const timer = window.setTimeout(() => {
+      qrImagesRef.current = stickers.map((src) => {
+        const img = new Image();
+        img.decoding = 'async';
+        img.src = src;
+        return img;
       });
-    });
-
-    secondarySpreads.forEach((src, i) => {
-      const id = window.setTimeout(() => warmImage(src, false), 350 + i * 90);
-      timers.push(id);
-    });
-
-    // Priority 3: cutouts and QR stickers after spreads are queued
-    const auxTimer = window.setTimeout(() => {
-      folders.forEach((folder) => {
-        folder.photos.forEach((photo) => {
-          photo.cutouts?.forEach((cutout) => {
-            const img = new Image();
-            img.decoding = 'async';
-            img.src = cutout.src;
-          });
-          photo.qrCodes?.forEach((qr) => {
-            const img = new Image();
-            img.decoding = 'async';
-            img.src = qr.src;
-          });
-        });
-      });
-    }, 350 + secondarySpreads.length * 90 + 200);
-    timers.push(auxTimer);
+    }, 1200);
 
     return () => {
-      timers.forEach((id) => window.clearTimeout(id));
+      cancelled = true;
+      window.clearTimeout(timer);
     };
   }, [folders]);
 
@@ -495,10 +466,11 @@ export const TestBuildFolderApp: React.FC<TestBuildFolderAppProps> = ({ folders 
         width = height * IPAD_LANDSCAPE_ASPECT;
       }
 
-      setStageSize({
-        width: Math.max(1, Math.floor(width)),
-        height: Math.max(1, Math.floor(height)),
-      });
+      const next = { width: Math.max(1, Math.floor(width)), height: Math.max(1, Math.floor(height)) };
+      setStageSize((prev) =>
+        prev.width === next.width && prev.height === next.height ? prev : next
+      );
+      setIsStageMeasured(true);
     };
     update();
 
@@ -555,6 +527,17 @@ export const TestBuildFolderApp: React.FC<TestBuildFolderAppProps> = ({ folders 
     return () => window.clearTimeout(timer);
   }, [mode, selectedFolderIdx]);
 
+  // GPU layer hint for the folders and buried cards, only from the first frame of an open / close / switch
+  // until it comes to rest (derived, so it is already set in the commit that starts the animation).
+  // Page flips do not use it: promoting the whole deck costs more than the flip itself.
+  const motionKey = `${mode}:${selectedFolderIdx}`;
+  const [restingMotionKey, setRestingMotionKey] = useState(motionKey);
+  useEffect(() => {
+    const timer = window.setTimeout(() => setRestingMotionKey(motionKey), MOTION_SETTLE_MS);
+    return () => window.clearTimeout(timer);
+  }, [motionKey]);
+  const movingLayerHint = motionKey === restingMotionKey ? 'auto' : 'transform';
+
   const activeFolder = folders[selectedFolderIdx];
   const activePhotos = activeFolder.photos;
   const currentPhoto = activePhotos[currentPhotoIndex] ?? activePhotos[0];
@@ -565,53 +548,65 @@ export const TestBuildFolderApp: React.FC<TestBuildFolderAppProps> = ({ folders 
   const stackStep = tabHeight;
   const bottomPeekHeight = tabHeight;
 
-  // Compute maximal 1440:1024 sheet dimensions that fit cleanly inside the open folder
-  const hasLowerPeekingFolder = selectedFolderIdx < folders.length - 1;
-  const activeFolderTopY = selectedFolderIdx * stackStep;
-  const stackTopAllowance = Math.ceil((activePhotos.length - 1) * STACK_PEEK_PX);
-  const hasQrCodesInFolder = activePhotos.some((p) => (p.qrCodes?.length ?? 0) > 0);
+  // Maximal 1440:1024 sheet dimensions that fit cleanly inside the open folder
+  const sheetRectDims = useMemo(
+    () => computeFolderSheetLayout(stageSize, folders, selectedFolderIdx),
+    [stageSize, folders, selectedFolderIdx]
+  );
 
-  const sheetRectDims = useMemo(() => {
-    const padX = hasQrCodesInFolder
-      ? Math.max(44, Math.round(stageSize.width * 0.1))
-      : Math.max(6, Math.round(stageSize.width * 0.015));
-    const padTop = stackTopAllowance + Math.max(6, Math.round(stageSize.height * 0.018));
-    const padBottom =
-      (hasLowerPeekingFolder ? bottomPeekHeight : 0) +
-      Math.max(6, Math.round(stageSize.height * 0.018));
+  // Keep the pages the visitor can reach next decoded at their exact on-screen size
+  useEffect(() => {
+    if (!isStageMeasured) return;
+    const specFor = (src: string, size: Size): BitmapSpec => ({
+      src,
+      width: devicePixels(size.width),
+      height: devicePixels(size.height),
+    });
+    const presentationSize = computePresentationSheet({
+      width: window.innerWidth,
+      height: window.innerHeight,
+    });
+    const specs: BitmapSpec[] = [];
 
-    const availW = Math.max(80, stageSize.width - padX * 2);
-    const availH = Math.max(
-      60,
-      stageSize.height - activeFolderTopY - tabHeight - padTop - padBottom
-    );
+    if (mode === 'open') {
+      holdPrefetch(MOTION_SETTLE_MS);
+      // Whole folder, nearest pages first: 0, +1, -1, +2, -2, ...
+      const total = activePhotos.length;
+      const byDistance = activePhotos
+        .map((photo, i) => {
+          const ahead = (i - currentPhotoIndex + total) % total;
+          return { src: photo.src, distance: Math.min(ahead * 2 - 1, (total - ahead) * 2) };
+        })
+        .sort((a, b) => a.distance - b.distance)
+        .map(({ src }) => src);
 
-    let width = availW;
-    let height = width / SHEET_ASPECT;
-    if (height > availH) {
-      height = availH;
-      width = height * SHEET_ASPECT;
+      if (isPresentationMode) {
+        byDistance.slice(0, 5).forEach((src) => specs.push(specFor(src, presentationSize)));
+      }
+      byDistance.forEach((src) => specs.push(specFor(src, sheetRectDims)));
+      specs.push(specFor(byDistance[0], presentationSize));
+    } else if (mode === 'peek') {
+      holdPrefetch(MOTION_SETTLE_MS);
     }
 
-    const roundedWidth = Math.round(width);
-    const roundedHeight = Math.round(height);
-
-    return {
-      width: roundedWidth,
-      height: roundedHeight,
-      padTop,
-      padBottom,
-      leftMargin: Math.max(0, (stageSize.width - roundedWidth) / 2),
-    };
+    // Covers of every folder, then the pages one swipe away from them
+    const layouts = folders.map((_, idx) => computeFolderSheetLayout(stageSize, folders, idx));
+    [0, 1, -1].forEach((offset) => {
+      folders.forEach(({ photos }, idx) => {
+        const photo = photos[(offset + photos.length) % photos.length];
+        specs.push(specFor(photo.src, layouts[idx]));
+      });
+    });
+    setPrefetchWindow(specs);
   }, [
-    stageSize.width,
-    stageSize.height,
-    activeFolderTopY,
-    tabHeight,
-    bottomPeekHeight,
-    hasLowerPeekingFolder,
-    hasQrCodesInFolder,
-    stackTopAllowance,
+    activePhotos,
+    currentPhotoIndex,
+    folders,
+    isPresentationMode,
+    isStageMeasured,
+    mode,
+    sheetRectDims,
+    stageSize,
   ]);
 
   // Flip top photo to the very back of the folder's image stack (both left & right)
@@ -655,6 +650,11 @@ export const TestBuildFolderApp: React.FC<TestBuildFolderAppProps> = ({ folders 
       sheetRectDims.height,
     ]
   );
+
+  const handleSheetInteractStart = useCallback(() => {
+    holdPrefetch(MOTION_SETTLE_MS);
+    setDepth1ImageReady(true);
+  }, []);
 
   const handleFlyingComplete = useCallback((flipId: number) => {
     setFlyingCards((prev) => prev.filter((item) => item.flipId !== flipId));
@@ -1167,6 +1167,7 @@ export const TestBuildFolderApp: React.FC<TestBuildFolderAppProps> = ({ folders 
                 style={{
                   zIndex,
                   height: stageSize.height,
+                  willChange: movingLayerHint,
                 }}
                 className="absolute inset-x-0 top-0 pointer-events-none"
               >
@@ -1265,6 +1266,7 @@ export const TestBuildFolderApp: React.FC<TestBuildFolderAppProps> = ({ folders 
                     style={{
                       paddingTop: sheetRectDims.padTop,
                       paddingBottom: sheetRectDims.padBottom,
+                      willChange: movingLayerHint,
                     }}
                     className="relative w-full h-full flex items-center justify-center overflow-hidden"
                   >
@@ -1415,6 +1417,7 @@ export const TestBuildFolderApp: React.FC<TestBuildFolderAppProps> = ({ folders 
                                 zIndex: stackZ,
                                 scale: depth === 1 ? nextScaleFromDrag : baseScale,
                                 opacity: isHiddenByFlight ? 0 : 1,
+                                willChange: movingLayerHint,
                               }}
                               initial={false}
                               animate={{
@@ -1429,12 +1432,10 @@ export const TestBuildFolderApp: React.FC<TestBuildFolderAppProps> = ({ folders 
                               className="absolute bg-white overflow-hidden pointer-events-none shadow-[0_2px_10px_rgba(0,0,0,0.12)]"
                             >
                               {shouldRenderImage && (
-                                <img
+                                <BitmapCanvas
                                   src={photo.src}
-                                  alt=""
-                                  draggable={false}
-                                  decoding="async"
-                                  className="w-full h-full object-contain block pointer-events-none select-none"
+                                  width={sheetRectDims.width}
+                                  height={sheetRectDims.height}
                                 />
                               )}
                               <div
@@ -1474,7 +1475,7 @@ export const TestBuildFolderApp: React.FC<TestBuildFolderAppProps> = ({ folders 
                           animateFromStack={hasFlippedInSession}
                           sheetRef={activeSheetRef}
                           sharedDragAbs={sharedDragAbs}
-                          onInteractStart={() => setDepth1ImageReady(true)}
+                          onInteractStart={handleSheetInteractStart}
                           onDragPeekDir={setDragPeekDir}
                           onSwipeCommit={flipPhoto}
                           onCutoutClick={handleCutoutClick}
@@ -1600,6 +1601,7 @@ export const TestBuildFolderApp: React.FC<TestBuildFolderAppProps> = ({ folders 
       {/* Centered rectangular cutout photo zoom lightbox (outer margin shows spread & folder peeking through) */}
       <CutoutLightbox
         session={cutoutSession}
+        spreadSrc={currentPhoto?.src ?? ''}
         siblings={currentPhoto?.cutouts ?? []}
         getOriginRect={getCutoutOriginRect}
         onSelectCutout={handleSelectSiblingCutout}

@@ -1,4 +1,11 @@
 import React, { useCallback, useEffect, useLayoutEffect, useRef } from 'react';
+import {
+  drawableHeight,
+  drawableWidth,
+  loadBitmap,
+  peekAnySize,
+  peekBitmap,
+} from '../lib/bitmapStore';
 
 export interface PreviewSession {
   photoId: string;
@@ -44,22 +51,8 @@ const DOCK_DURATION_MS = 220;
 const clamp = (v: number, min: number, max: number) => Math.max(min, Math.min(max, v));
 const easeOutCubic = (t: number) => 1 - Math.pow(1 - t, 3);
 
-// Module-level decoded image cache so repeated pinches render synchronously on frame 0
-const imageCache = new Map<string, HTMLImageElement>();
-
-function getCachedImage(src: string, onLoad?: () => void): HTMLImageElement {
-  let img = imageCache.get(src);
-  if (!img) {
-    img = new Image();
-    img.decoding = 'async';
-    img.src = src;
-    imageCache.set(src, img);
-  }
-  if (onLoad && !(img.complete && img.naturalWidth > 0)) {
-    img.addEventListener('load', onLoad, { once: true });
-  }
-  return img;
-}
+/** Full-resolution master, needed only while zoomed in */
+const masterSpec = (src: string) => ({ src, width: 0, height: 0 });
 
 function computeDrawRect(
   homeRect: PreviewSession['homeRect'],
@@ -163,7 +156,8 @@ export const PinchZoomPreview: React.FC<PinchZoomPreviewProps> = ({
 
   /**
    * Renders the active spread directly onto a viewport-sized HiDPI <canvas>
-   * from the full-resolution decoded source image (4320x3072) with zero CSS scale() upscaling.
+   * with zero CSS scale() upscaling. Starts from the bitmap already on screen and switches to the
+   * full-resolution master (4320x3072) as soon as the worker has decoded it.
    */
   const renderFrameNow = useCallback(() => {
     const current = sessionRef.current;
@@ -190,38 +184,27 @@ export const PinchZoomPreview: React.FC<PinchZoomPreviewProps> = ({
     const drawRect = computeDrawRect(current.homeRect, scale, tx, ty);
     const progress = clamp((scale - 1) / 0.35, 0, 1);
 
-    // Update subtle backdrop blur & veil
+    // Backdrop and shadow are painted once; per frame only opacity and transform change (GPU-only)
+    const coversViewport =
+      drawRect.left <= 0 &&
+      drawRect.top <= 0 &&
+      drawRect.left + drawRect.width >= vw &&
+      drawRect.top + drawRect.height >= vh;
+
     const backdropEl = backdropRef.current;
     if (backdropEl) {
-      const blurPx = (progress * 4).toFixed(2);
-      const veilAlpha = (progress * 0.14).toFixed(3);
-      backdropEl.style.backdropFilter = `blur(${blurPx}px)`;
-      backdropEl.style.setProperty('-webkit-backdrop-filter', `blur(${blurPx}px)`);
-      backdropEl.style.backgroundColor = `rgba(255, 255, 255, ${veilAlpha})`;
+      backdropEl.style.visibility = coversViewport || progress === 0 ? 'hidden' : 'visible';
+      backdropEl.style.opacity = progress.toFixed(3);
     }
 
-    // Update lightweight shadow box behind canvas (hidden automatically if zoomed beyond viewport)
     const shadowEl = shadowRef.current;
     if (shadowEl) {
-      const coversViewport =
-        drawRect.left < -80 &&
-        drawRect.top < -80 &&
-        drawRect.left + drawRect.width > vw + 80 &&
-        drawRect.top + drawRect.height > vh + 80;
-
-      if (coversViewport) {
-        shadowEl.style.opacity = '0';
-      } else {
-        shadowEl.style.opacity = '1';
-        shadowEl.style.left = `${drawRect.left}px`;
-        shadowEl.style.top = `${drawRect.top}px`;
-        shadowEl.style.width = `${drawRect.width}px`;
-        shadowEl.style.height = `${drawRect.height}px`;
-        const blurY = 8 + progress * 22;
-        const spread = 20 + progress * 34;
-        const alpha = 0.1 + progress * 0.14;
-        shadowEl.style.boxShadow = `0 ${blurY.toFixed(1)}px ${spread.toFixed(1)}px rgba(0, 0, 0, ${alpha.toFixed(3)})`;
-      }
+      const { homeRect } = current;
+      const dx = drawRect.left - homeRect.left;
+      const dy = drawRect.top - homeRect.top;
+      shadowEl.style.visibility = coversViewport ? 'hidden' : 'visible';
+      shadowEl.style.opacity = (0.45 + progress * 0.55).toFixed(3);
+      shadowEl.style.transform = `translate(${dx}px, ${dy}px) scale(${scale})`;
     }
 
     // Clear and set native Retina pixel coordinate space
@@ -245,18 +228,13 @@ export const PinchZoomPreview: React.FC<PinchZoomPreviewProps> = ({
       sheetVisBottom - sheetVisTop
     );
 
-    const img = getCachedImage(current.src, () => {
-      if (sessionRef.current?.src === current.src) {
-        renderFrameNow();
-      }
-    });
-
-    if (!(img.complete && img.naturalWidth > 0 && img.naturalHeight > 0)) {
-      return;
-    }
+    const img = peekBitmap(masterSpec(current.src)) ?? peekAnySize(current.src);
+    if (!img) return;
+    const naturalW = drawableWidth(img);
+    const naturalH = drawableHeight(img);
 
     // Exact object-contain placement inside drawRect
-    const imgAspect = img.naturalWidth / img.naturalHeight;
+    const imgAspect = naturalW / naturalH;
     const boxAspect = drawRect.width / Math.max(drawRect.height, 1);
     let imgW = drawRect.width;
     let imgH = drawRect.height;
@@ -276,10 +254,10 @@ export const PinchZoomPreview: React.FC<PinchZoomPreviewProps> = ({
 
     if (visRight <= visLeft || visBottom <= visTop) return;
 
-    const sx = ((visLeft - imgX) / imgW) * img.naturalWidth;
-    const sy = ((visTop - imgY) / imgH) * img.naturalHeight;
-    const sw = ((visRight - visLeft) / imgW) * img.naturalWidth;
-    const sh = ((visBottom - visTop) / imgH) * img.naturalHeight;
+    const sx = ((visLeft - imgX) / imgW) * naturalW;
+    const sy = ((visTop - imgY) / imgH) * naturalH;
+    const sw = ((visRight - visLeft) / imgW) * naturalW;
+    const sh = ((visBottom - visTop) / imgH) * naturalH;
 
     ctx.imageSmoothingEnabled = true;
     ctx.imageSmoothingQuality = 'high';
@@ -303,6 +281,19 @@ export const PinchZoomPreview: React.FC<PinchZoomPreviewProps> = ({
       renderFrameNow();
     });
   }, [renderFrameNow]);
+
+  /** Decode the full-resolution master off the main thread, then sharpen the live frame */
+  const requestMaster = useCallback(
+    (src: string) => {
+      loadBitmap(masterSpec(src)).then(
+        () => {
+          if (sessionRef.current?.src === src) scheduleRender();
+        },
+        () => {}
+      );
+    },
+    [scheduleRender]
+  );
 
   const clampPanForScale = useCallback(
     (tx: number, ty: number, scale: number, homeRect: PreviewSession['homeRect']) => {
@@ -385,14 +376,13 @@ export const PinchZoomPreview: React.FC<PinchZoomPreviewProps> = ({
     const target = getActiveTargetRef.current();
     if (!target) return null;
 
-    // Warm cache immediately before React mounts canvas
-    getCachedImage(target.src);
+    requestMaster(target.src);
 
     transformRef.current = { scale: 1, tx: 0, ty: 0 };
     sessionRef.current = target;
     onSessionChangeRef.current(target);
     return target;
-  }, [cancelDocking]);
+  }, [cancelDocking, requestMaster]);
 
   const applyZoomStep = useCallback(
     (
@@ -435,15 +425,6 @@ export const PinchZoomPreview: React.FC<PinchZoomPreviewProps> = ({
     },
     [cancelDocking, clampPanForScale, scheduleRender]
   );
-
-  // Pre-warm decoded image cache for the currently visible sheet so frame 0 draws synchronously
-  useEffect(() => {
-    if (!enabled) return;
-    const target = getActiveTarget();
-    if (target?.src) {
-      getCachedImage(target.src);
-    }
-  }, [enabled, getActiveTarget]);
 
   // Sync canvas before paint on mount of a newly lifted session (zero 1-frame flash)
   useLayoutEffect(() => {
@@ -499,7 +480,7 @@ export const PinchZoomPreview: React.FC<PinchZoomPreviewProps> = ({
         if (!armed) {
           const target = getActiveTargetRef.current();
           if (target && isPointInsideRect(midX, midY, target.homeRect)) {
-            getCachedImage(target.src);
+            requestMaster(target.src);
             armed = true;
           }
         }
@@ -624,7 +605,7 @@ export const PinchZoomPreview: React.FC<PinchZoomPreviewProps> = ({
             return;
           }
 
-          getCachedImage(target.src);
+          requestMaster(target.src);
           pendingWheelScaleRef.current *= zoomFactor;
           if (pendingWheelResetTimerRef.current !== null) {
             window.clearTimeout(pendingWheelResetTimerRef.current);
@@ -693,7 +674,7 @@ export const PinchZoomPreview: React.FC<PinchZoomPreviewProps> = ({
       if (!armed) {
         const target = getActiveTargetRef.current();
         if (target && isPointInsideRect(e.clientX, e.clientY, target.homeRect)) {
-          getCachedImage(target.src);
+          requestMaster(target.src);
           armed = true;
         }
       }
@@ -770,7 +751,7 @@ export const PinchZoomPreview: React.FC<PinchZoomPreviewProps> = ({
       window.removeEventListener('gestureend', onGestureEnd);
       window.removeEventListener('keydown', onKeyDown, true);
     };
-  }, [applyZoomStep, clampPanForScale, dockBackToFolder, enterPreview, scheduleRender]);
+  }, [applyZoomStep, clampPanForScale, dockBackToFolder, enterPreview, requestMaster, scheduleRender]);
 
   useEffect(() => () => clearTimers(), [clearTimers]);
 
@@ -872,9 +853,11 @@ export const PinchZoomPreview: React.FC<PinchZoomPreviewProps> = ({
         ref={backdropRef}
         className="absolute inset-0 pointer-events-none"
         style={{
-          backdropFilter: 'blur(0px)',
-          WebkitBackdropFilter: 'blur(0px)',
-          backgroundColor: 'rgba(255, 255, 255, 0)',
+          backdropFilter: 'blur(4px)',
+          WebkitBackdropFilter: 'blur(4px)',
+          backgroundColor: 'rgba(255, 255, 255, 0.14)',
+          opacity: 0,
+          visibility: 'hidden',
         }}
       />
 
@@ -887,6 +870,7 @@ export const PinchZoomPreview: React.FC<PinchZoomPreviewProps> = ({
           top: session.homeRect.top,
           width: session.homeRect.width,
           height: session.homeRect.height,
+          boxShadow: '0 24px 44px rgba(0, 0, 0, 0.24)',
         }}
       />
 

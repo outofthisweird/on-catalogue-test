@@ -13,6 +13,9 @@
   - 추출한 3x PNG는 `sips -s format jpeg -s formatOptions 90`으로 고품질 JPG 변환 후 `public/assets/<folder>/`에 저장한다(`sRGB IEC61966-2.1` 프로파일 유지).
   - `vite.config.ts`의 PWA Workbox 프리캐시 상한(`5MB`)을 넘지 않도록 모든 이미지 파일은 **5MB 미만**으로 유지한다.
   - 변환 후 `sips -g pixelWidth -g pixelHeight`로 `4320 × 3072`인지 확인하고, 배경이 흰색으로 정상 합성되었는지 확인한다.
+- **화면 표시용 이미지 (`public/assets/display/`, 자동 생성)**:
+  - `npm run dev` / `npm run build` 직전에 `scripts/build-display-images.mjs`가 3x 원본에서 `2880 × 2048` JPG를 자동 생성·정리한다. 직접 편집하거나 커밋하지 않는다(`.gitignore` 대상).
+  - 평소 화면은 이 파일을, 핀치 줌은 3x 원본을 쓴다. `testBuildFolders.ts`의 `src`에는 지금처럼 원본 경로만 적는다.
 - **캐시 무효화 및 미사용 파일 정리**:
   - 기존 스프레드 이미지를 수정·교체할 때는 파일명 버전을 올리거나 확장자를 변경(예: `AD-v3.jpg`, `TR-v3.jpg`)하여 브라우저 및 PWA Service Worker 캐시가 즉시 갱신되게 한다.
   - 교체 후 더 이상 참조하지 않는 이전 이미지 파일은 `public/assets/`에서 삭제해 프리캐시 용량 낭비를 막는다.
@@ -26,6 +29,10 @@
 - **`will-change: transform` 상시 고정 금지**:
   - 정지 상태의 스프레드 카드(`ActiveTopSheet`)에 `willChange: 'transform'`을 상시 적용하지 않고, 드래그 중에만 활성화한다(`isDragging ? 'transform' : 'auto'`).
   - 핀치 줌 컨테이너(`PinchZoomPreview`)에도 `willChange: 'transform'`을 고정하지 않는다(Safari/WebKit이 초기 1x 텍스처로 래스터를 고정해 확대 시 흐려지는 현상 방지).
+
+- **스프레드·컷아웃은 `<img>` 대신 `BitmapCanvas`로 표시**:
+  - 디코딩은 워커(`src/lib/bitmapWorker.ts`)에서 미리 끝내고, 완성된 캔버스를 `src/lib/bitmapStore.ts`가 보관했다가 옮겨 붙인다. 큰 이미지를 `<img>`나 `new Image()`로 직접 띄우면 디코딩 때문에 화면이 멈춘다.
+  - 애니메이션 중에는 `holdPrefetch()`로 미리 디코딩을 멈춘다(WebKit은 디코딩과 합성이 겹치면 끊긴다).
 
 ## 4. 변경 후 검증 절차
 - 이미지나 코드 수정 후 반드시 아래 검증을 통과시킨다:
