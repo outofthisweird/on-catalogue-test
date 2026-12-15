@@ -1,1 +1,0 @@
-if('serviceWorker' in navigator) {window.addEventListener('load', () => {navigator.serviceWorker.register('/on-catalogue-test/sw.js', { scope: '/on-catalogue-test/' })})}
