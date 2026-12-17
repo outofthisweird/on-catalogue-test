@@ -409,7 +409,8 @@ export const CrateApp: React.FC = () => {
               WebkitBackfaceVisibility: style === 'paper' ? 'visible' : 'hidden',
             }}
           >
-            {Math.abs(i - current) <= BLUR_WINDOW &&
+            {params.dofBlur > 0 &&
+              Math.abs(i - current) <= BLUR_WINDOW &&
               Array.from({ length: BLUR_LEVELS }, (_, k) => {
                 // The copy runs past the card by its outline and margin, scaled from BLUR_WIDTH px
                 const off = ((BLUR_PADS[k] + BLUR_EDGE) / BLUR_WIDTH) * cardW;
