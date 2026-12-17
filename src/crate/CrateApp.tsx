@@ -23,7 +23,8 @@ import { PinchZoomPreview, type PreviewSession } from '../components/PinchZoomPr
 import { CutoutLightbox, type CutoutLightboxSession } from '../components/CutoutLightbox';
 import { QrLightbox } from '../components/QrLightbox';
 import type { CutoutPhoto, QrCodeItem } from '../data/testBuildFolders';
-import { holdPrefetch } from '../lib/bitmapStore';
+import { holdPrefetch, warmDisplayBytes } from '../lib/bitmapStore';
+import { registerServiceWorker } from '../lib/registerServiceWorker';
 
 /** Cards are rasterised a bit larger than their box: the centre card is lifted and zoomed in 3D */
 const CARD_RASTER_BOOST = 1.2;
@@ -231,6 +232,18 @@ export const CrateApp: React.FC = () => {
     const e = engineRef.current;
     if (e) applyFrame(e.pos, e.settle, e.tilt);
   }, [applyFrame]);
+
+  // Quietly download the display images in stack order, then let the service worker fill the
+  // offline cache, so precaching never competes with what is on screen
+  useEffect(() => {
+    let cancelled = false;
+    warmDisplayBytes(CRATE_ITEMS.map((item) => item.photo.src)).then(() => {
+      if (!cancelled) registerServiceWorker();
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   // Idle showcase: on start, and after a minute without a touch, the stack walks through every
   // spread on its own, one at a time, then rewinds to the first and goes round again. Any touch,

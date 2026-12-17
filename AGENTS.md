@@ -27,7 +27,7 @@
   - `perspective`는 전체 스테이지나 이미지 스택 부모 요소에 걸지 않는다.
   - 실제로 3D 회전 애니메이션이 일어나는 요소(예: 폴더 앞덮개 flap 전용 래퍼)에만 국한해 적용한다.
 - **`will-change: transform` 상시 고정 금지**:
-  - 정지 상태의 스프레드 카드(`ActiveTopSheet`)에 `willChange: 'transform'`을 상시 적용하지 않고, 드래그 중에만 활성화한다(`isDragging ? 'transform' : 'auto'`).
+  - 정지 상태의 스프레드 카드에 `willChange: 'transform'`을 상시 적용하지 않고, 움직이는 동안에만 활성화한다.
   - 핀치 줌 컨테이너(`PinchZoomPreview`)에도 `willChange: 'transform'`을 고정하지 않는다(Safari/WebKit이 초기 1x 텍스처로 래스터를 고정해 확대 시 흐려지는 현상 방지).
 
 - **스프레드·컷아웃은 `<img>` 대신 `BitmapCanvas`로 표시**:
@@ -59,7 +59,8 @@
   - 각 페이지의 QR 섹션(`ADQR`, `TRQR`, `PRQR`, `PTEQR`, `POQR`)은 `#F4F4F5` 배경 + 가로 Auto Layout(`gap 20px`, `padding 32×28px`)으로 정리하며, 각 카드는 상단 고정 높이 제품명(`176×36px`, 중앙·하단 정렬) + 하단 흰색 둥근 QR 카드(`r=8`, `#E4E4E7` 테두리) 구조를 유지한다.
 
 ## 7. 레코드 크레이트 룩북 (`src/crate/`, 사이트 첫 화면)
-- **진입 경로**: 사이트 루트(`/`)가 크레이트(`CrateApp`)다. 이전 폴더 룩북은 `?view=folder`, 그보다 이전 버전은 `?legacy=1`로 남아 있다(`src/App.tsx`).
+- **진입 경로**: 사이트는 크레이트(`CrateApp`) 하나뿐이다. 이전 폴더 룩북(파일철 화면, `?view=folder`)과 그보다 이전 버전(`?legacy=1`)은 main에서 지웠고, 지우기 직전 상태가 원격 브랜치 `archive/folder-lookbook`에 그대로 보관돼 있다. 되살릴 때는 그 브랜치에서 파일을 꺼내 온다.
+- **오프라인 캐시**: `CrateApp`이 처음 열릴 때 화면용 이미지를 미리 받은 뒤(`warmDisplayBytes`) 서비스 워커를 등록한다(`registerServiceWorker`). 이 호출을 지우면 매장 iPad의 오프라인 캐시가 동작하지 않는다.
 - **스타일**: main은 **B(종이 비침, 넘어가는 카드가 뒤집혀 종이 뒷면이 비침)** 하나만 있다. 비교용 C(앞면만)와 B/C 전환 스위치 코드는 main에서 완전히 제거했고 `redesign/crate` 브랜치에만 남아 있다. C 작업은 그 브랜치에서 하고, main에 C 코드나 스위치를 다시 넣지 않는다. 그 브랜치를 main에 그대로 병합하면 C가 다시 들어오므로 병합하지 않는다.
 - **파일 구성**:
   - `crateItems.ts`: 카드 목록. 카테고리 순서는 그대로 두고 **카테고리 안에서는 표지가 앞, 딸린 페이지가 뒤**가 되도록 뒤집은 슬롯 순서(`STACK_ORDER`/`STACK_ITEMS`/`SLOT_OF`)를 쓴다. `CrateApp`의 `current`·`openIndex`는 슬롯 번호이고, 전체화면 뷰어는 원래 항목 번호로 동작하므로 경계에서 `SLOT_OF`로 변환한다.
