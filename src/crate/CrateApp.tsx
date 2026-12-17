@@ -1,6 +1,10 @@
 import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { AnimatePresence } from 'framer-motion';
-import { CRATE_CATEGORIES, CRATE_ITEMS, formatPage } from './crateItems';
+import { CRATE_CATEGORIES, SLOT_OF, STACK_ITEMS, formatPage } from './crateItems';
+
+// The stack works in slots (STACK_ITEMS order: each category's cover in front of its pages);
+// `current` and `openIndex` below are slots, while the full-screen viewer speaks CRATE_ITEMS indices.
+const CRATE_ITEMS = STACK_ITEMS;
 import { CrateEngine } from './crateEngine';
 import { BLUR_EDGE, BLUR_LEVELS, BLUR_PADS, BLUR_WIDTH, blurSrc } from './crateItems';
 import {
@@ -147,7 +151,8 @@ export const CrateApp: React.FC = () => {
       ({ pos, settle }) => applyFrame(pos, settle)
     );
     engineRef.current = engine;
-    engine.kick();
+    // Open on the first category's cover, which now stands at the front of its group
+    engine.jumpTo(SLOT_OF[0]);
     // Dev-only handle for inspecting frozen poses from the console
     if (import.meta.env.DEV) Object.assign(window, { __crate: { engine, applyFrame, paramsRef } });
     return () => engine.destroy();
@@ -199,10 +204,11 @@ export const CrateApp: React.FC = () => {
   }, []);
 
   // Paging in full screen moves the stack underneath, so closing lands on the right card
-  const onViewerIndexChange = useCallback((index: number) => {
-    openIndexRef.current = index;
-    setOpenIndex(index);
-    engineRef.current?.jumpTo(index);
+  const onViewerIndexChange = useCallback((itemIndex: number) => {
+    const slot = SLOT_OF[itemIndex];
+    openIndexRef.current = slot;
+    setOpenIndex(slot);
+    engineRef.current?.jumpTo(slot);
   }, []);
 
   const closeCard = useCallback(() => {
@@ -475,7 +481,7 @@ export const CrateApp: React.FC = () => {
               key={cat.id}
               type="button"
               onPointerDown={(ev) => ev.stopPropagation()}
-              onClick={() => engineRef.current?.goTo(cat.firstIndex)}
+              onClick={() => engineRef.current?.goTo(SLOT_OF[cat.firstIndex])}
               className="block text-left outline-none"
               style={{
                 padding: `${8 * u}px 0`,
@@ -505,7 +511,7 @@ export const CrateApp: React.FC = () => {
         {openIndex !== null && openRect && (
           <CrateViewer
             key="viewer"
-            index={openIndex}
+            index={CRATE_ITEMS[openIndex].index}
             originRect={openRect}
             fullRect={fullRect}
             u={u}

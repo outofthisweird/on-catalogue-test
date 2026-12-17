@@ -72,3 +72,23 @@ export const BLUR_EDGE = 1;
 /** The pre-blurred copy of a spread at one level (1..BLUR_LEVELS) */
 export const blurSrc = (src: string, level: number) =>
   src.replace(/\/assets\/([^/]+\/[^/]+)\.jpe?g$/i, `/assets/display/blur${level}/$1.webp`);
+
+/**
+ * Order of the cards in the stack (indices into CRATE_ITEMS). Categories keep their order, but
+ * inside each one the spreads are reversed, so the cover stands in front and its pages behind it.
+ */
+export const STACK_ORDER: number[] = CRATE_CATEGORIES.flatMap((_, ci) =>
+  CRATE_ITEMS.filter((item) => item.categoryIndex === ci)
+    .map((item) => item.index)
+    .reverse()
+);
+/** The spreads in stack order: card (slot) n of the stack shows STACK_ITEMS[n] */
+export const STACK_ITEMS: CrateItem[] = STACK_ORDER.map((i) => CRATE_ITEMS[i]);
+/** Stack slot of each spread, by CRATE_ITEMS index */
+export const SLOT_OF: number[] = (() => {
+  const slots: number[] = [];
+  STACK_ORDER.forEach((itemIndex, slot) => {
+    slots[itemIndex] = slot;
+  });
+  return slots;
+})();
