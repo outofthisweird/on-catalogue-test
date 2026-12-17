@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { AnimatePresence } from 'framer-motion';
 import { CRATE_CATEGORIES, SLOT_OF, STACK_ITEMS, formatPage } from './crateItems';
 
@@ -13,6 +13,7 @@ import {
   DESIGN_W,
   SPREAD_ASPECT,
   poseCard,
+  stackHalfWidth,
   type CrateParams,
 } from './crateLayout';
 import { TunePanel } from './TunePanel';
@@ -280,6 +281,7 @@ export const CrateApp: React.FC = () => {
   const applyFrame = useCallback((pos: number, settle: number, tilt: number = settle) => {
     const p = paramsRef.current;
     const u = unitRef.current;
+    const stacked: { i: number; z: number }[] = [];
     for (let i = 0; i < CRATE_ITEMS.length; i += 1) {
       const el = cardRefs.current[i];
       if (!el) continue;
@@ -291,8 +293,9 @@ export const CrateApp: React.FC = () => {
       // The card open in full screen keeps its pose (closing flies back to it) but stays hidden
       el.style.visibility = openIndexRef.current === i ? 'hidden' : 'visible';
       el.style.transform = pose.transform;
-      el.style.zIndex = String(pose.zIndex);
-      el.style.opacity = String(pose.opacity);
+      stacked.push({ i, z: pose.zIndex });
+      const opacity = String(pose.opacity);
+      if (el.style.opacity !== opacity) el.style.opacity = opacity;
       // Depth of field from pre-blurred Gaussian copies whose edges (frame included) blur out too.
       // Every level lies over the sharp card and fades in over the one below it. The layer under
       // a fading one always stays fully on, so a card never turns see-through mid-move.
@@ -327,6 +330,17 @@ export const CrateApp: React.FC = () => {
       // Back of the paper: the print shows through, mirrored and washed out
       const veil = veilRefs.current[i];
       if (veil) veil.style.opacity = pose.backside ? '1' : '0';
+    }
+    // Overlap order: hand out z-index by place in the pile rather than the raw rank value, so a
+    // card's z-index only changes when two cards actually swap. Every change makes the browser
+    // re-sort its GPU layers, and the raw value changed on several cards every frame. Equal ranks
+    // keep DOM order (the later card on top), exactly as equal z-index values did. Counted down
+    // from the top card, since cards come and go at the bottom of the pile.
+    stacked.sort((a, b) => b.z - a.z || b.i - a.i);
+    for (let k = 0; k < stacked.length; k += 1) {
+      const el = cardRefs.current[stacked[k].i]!;
+      const z = String(1000 - k);
+      if (el.style.zIndex !== z) el.style.zIndex = z;
     }
     // Decoding while the stack moves makes WebKit stutter: keep background decodes for quiet moments
     if (engineRef.current?.isMoving) holdPrefetch(250);
@@ -712,6 +726,8 @@ export const CrateApp: React.FC = () => {
 
   const u = unit;
   const cardW = params.cardWidth * u;
+  // How far the cards can reach sideways: the edge blur only needs to work over that stretch
+  const stackReach = useMemo(() => stackHalfWidth(params), [params]);
   const cardH = cardW / SPREAD_ASPECT;
   const active = CRATE_ITEMS[current];
 
@@ -824,8 +840,8 @@ export const CrateApp: React.FC = () => {
       </div>
 
       {/* Soft focus toward the top and bottom of the stack (under the text, over the cards) */}
-      <ProgressiveBlur side="top" size={STACK_BLUR_BAND * u} radii={STACK_BLUR_RADII} zIndex={TEXT_Z - 1} />
-      <ProgressiveBlur side="bottom" size={STACK_BLUR_BAND * u} radii={STACK_BLUR_RADII} zIndex={TEXT_Z - 1} />
+      <ProgressiveBlur side="top" size={STACK_BLUR_BAND * u} span={stackReach * u} radii={STACK_BLUR_RADII} zIndex={TEXT_Z - 1} />
+      <ProgressiveBlur side="bottom" size={STACK_BLUR_BAND * u} span={stackReach * u} radii={STACK_BLUR_RADII} zIndex={TEXT_Z - 1} />
 
       {/* Header */}
       <div

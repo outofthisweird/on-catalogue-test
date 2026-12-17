@@ -130,19 +130,9 @@ function stackRank(d: number, cross: number) {
   return 1 - cross + ((d - cross) * cross) / (1 - cross);
 }
 
-export function poseCard(
-  d: number,
-  settle: number,
-  p: CrateParams,
-  u: number,
-  /** Blend of rest (1) vs skim (0) tilt; defaults to settle */
-  tilt: number = settle
-): CardPose {
+/** Where a card sits in 3D (design px, degrees), before it becomes a CSS transform */
+function cardGeometry(d: number, settle: number, p: CrateParams, tilt: number) {
   const ad = Math.abs(d);
-  if (ad > p.visibleRange + 0.5) {
-    return { transform: '', zIndex: 0, opacity: 0, visible: false, focus: 0, backside: false, blur: 0 };
-  }
-
   // 1 at the centre, 0 one card away
   const focus = smoothstep(1 - ad);
   const settledFocus = focus * settle;
@@ -179,6 +169,21 @@ export function poseCard(
   const recede = 1 - Math.exp(-ad / 1.6);
   const z = (d < 0 ? -p.depthUp : -p.depthDown) * recede + p.liftBase * focus + p.liftSettled * settledFocus;
   const scale = 1 + p.zoomSettled * settledFocus;
+  return { ad, cross, focus, angle, y, z, scale };
+}
+
+export function poseCard(
+  d: number,
+  settle: number,
+  p: CrateParams,
+  u: number,
+  /** Blend of rest (1) vs skim (0) tilt; defaults to settle */
+  tilt: number = settle
+): CardPose {
+  if (Math.abs(d) > p.visibleRange + 0.5) {
+    return { transform: '', zIndex: 0, opacity: 0, visible: false, focus: 0, backside: false, blur: 0 };
+  }
+  const { ad, cross, focus, angle, y, z, scale } = cardGeometry(d, settle, p, tilt);
 
   const transform =
     `perspective(${(p.perspective * u).toFixed(1)}px) ` +
@@ -196,4 +201,30 @@ export function poseCard(
     // the in-between blends only show while the stack moves
     blur: Math.min(p.dofMax, p.dofBlur * ad),
   };
+}
+
+/**
+ * Widest any card can reach to either side of the stack's centre line, in design px, over every
+ * pose the stack can take. Wider than the card itself where a tilted card's near edge comes
+ * toward the camera. Outside this the screen is plain background, so effects that only change what
+ * is behind them (the edge blur) have nothing to do there.
+ */
+export function stackHalfWidth(p: CrateParams): number {
+  const halfW = p.cardWidth / 2;
+  const halfH = halfW / SPREAD_ASPECT;
+  let widest = halfW;
+  const reach = p.visibleRange + 0.5;
+  for (let d = -reach; d <= reach; d += 0.02) {
+    for (let settle = 0; settle <= 1.0001; settle += 0.125) {
+      for (let tilt = 0; tilt <= 1.0001; tilt += 0.125) {
+        const g = cardGeometry(d, settle, p, tilt);
+        const near = g.z + halfH * g.scale * Math.abs(Math.sin((g.angle * Math.PI) / 180));
+        // A point at or past the camera would be projected without bound; treat it as full width
+        if (near >= p.perspective * 0.95) return Infinity;
+        widest = Math.max(widest, (halfW * g.scale * p.perspective) / (p.perspective - near));
+      }
+    }
+  }
+  // Room for poses between the samples
+  return widest * 1.03;
 }
