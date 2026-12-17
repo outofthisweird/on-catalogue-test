@@ -22,6 +22,8 @@ const BLUR_SIGMAS = [2.2, 4.5, 8];
 const BLUR_PADS = BLUR_SIGMAS.map((sigma) => Math.ceil(sigma * 3));
 /** Width of the outline baked in around the print before blurring */
 const BLUR_EDGE = 1;
+/** Outline strength per level: the lightest blur keeps the line most concentrated, so it gets the faintest */
+const BLUR_EDGE_ALPHAS = [0.025, 0.05, 0.06];
 const NON_SPREAD_DIRS = new Set(['cutouts', 'qr', 'folders', 'display']);
 
 const assetsDir = fileURLToPath(new URL('../public/assets/', import.meta.url));
@@ -78,7 +80,7 @@ for (const folder of folders) {
       // The card's hairline outline, so the frame blurs along with the print
       const framed = await sharp(resized)
         .ensureAlpha()
-        .extend({ top: BLUR_EDGE, bottom: BLUR_EDGE, left: BLUR_EDGE, right: BLUR_EDGE, background: { r: 0, g: 0, b: 0, alpha: 0.06 } })
+        .extend({ top: BLUR_EDGE, bottom: BLUR_EDGE, left: BLUR_EDGE, right: BLUR_EDGE, background: { r: 0, g: 0, b: 0, alpha: BLUR_EDGE_ALPHAS[level - 1] } })
         .toBuffer();
       await sharp(framed)
         .extend({ top: pad, bottom: pad, left: pad, right: pad, background: { r: 255, g: 255, b: 255, alpha: 0 } })
