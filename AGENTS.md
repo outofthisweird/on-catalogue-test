@@ -57,3 +57,20 @@
   - 수정 시 `scalingFactor`/`imageTransform`을 제거한 순수 fill(`{ type: 'IMAGE', scaleMode: 'FIT', imageHash }`)로 교체하거나, 문제가 남는 노드는 삭제 후 새 `RECTANGLE`을 만들어 깨끗한 `public/assets/qr/*.png`를 `upload_assets`로 재업로드한다.
 - **Figma QR 섹션 레이아웃 규격**:
   - 각 페이지의 QR 섹션(`ADQR`, `TRQR`, `PRQR`, `PTEQR`, `POQR`)은 `#F4F4F5` 배경 + 가로 Auto Layout(`gap 20px`, `padding 32×28px`)으로 정리하며, 각 카드는 상단 고정 높이 제품명(`176×36px`, 중앙·하단 정렬) + 하단 흰색 둥근 QR 카드(`r=8`, `#E4E4E7` 테두리) 구조를 유지한다.
+
+## 7. 레코드 크레이트 룩북 (`src/crate/`, 사이트 첫 화면)
+- **진입 경로**: 사이트 루트(`/`)가 크레이트(`CrateApp`)다. 이전 폴더 룩북은 `?view=folder`, 그보다 이전 버전은 `?legacy=1`로 남아 있다(`src/App.tsx`).
+- **스타일**: main은 **B(`paper`, 넘어가는 카드가 뒤집혀 종이 뒷면이 비침)** 하나로 고정돼 있다. 비교용 C(`front`, 앞면만)와 B/C 전환 스위치는 `redesign/crate` 브랜치에만 남겨 두었다. C 작업은 그 브랜치에서 하고, main에 C나 스위치를 다시 넣지 않는다.
+- **파일 구성**:
+  - `crateItems.ts`: 카드 목록. 카테고리 순서는 그대로 두고 **카테고리 안에서는 표지가 앞, 딸린 페이지가 뒤**가 되도록 뒤집은 슬롯 순서(`STACK_ORDER`/`STACK_ITEMS`/`SLOT_OF`)를 쓴다. `CrateApp`의 `current`·`openIndex`는 슬롯 번호이고, 전체화면 뷰어는 원래 항목 번호로 동작하므로 경계에서 `SLOT_OF`로 변환한다.
+  - `crateLayout.ts`: `poseCard()`가 카드 하나의 각도·위치·겹침 순서·블러 단계를 계산한다. 조절값 기본값은 `DEFAULT_PARAMS`.
+  - `crateEngine.ts`: 드래그·플릭·휠·키보드 물리와 스프링. React 렌더 없이 자체 rAF로 돈다. `settle`(앞 카드가 솟는 정도)과 `tilt`(멈춤 자세↔넘김 자세 각도 비율)를 따로 낸다.
+  - `CrateViewer.tsx`: 전체화면(좌우 넘김, 아래/위 쓸기·탭으로 닫기, 카테고리 선택, 남/녀 정렬 토글, 컷아웃·QR·핀치 줌).
+  - `ProgressiveBlur.tsx`: 화면 가장자리 점진 배경 흐림(반경이 커지는 `backdrop-filter` 여러 겹 + 겹치는 마스크). 탐색 화면 위아래와 전체화면 양옆에 쓴다.
+  - `TunePanel.tsx`: 개발 서버에서 `?tune=1`일 때만 뜨는 조절 패널. 배포 빌드에는 절대 나오지 않게 유지한다.
+- **카드별 피사계심도 블러**: `scripts/build-display-images.mjs`가 빌드 때 `public/assets/display/blur{1,2,3}/…webp`(가우시안, 투명 여백+옅은 테두리 포함)를 만든다. 선명한 층은 항상 불투명하게 두고 블러 층을 그 위에 겹쳐 페이드한다(카드가 비쳐 보이지 않게). 블러 층의 `visibility`는 `'visible'`이 아니라 `''`로 둔다. `'visible'`로 두면 숨긴 카드의 층이 화면에 남아 이미지가 화면을 가리는 버그가 난다.
+- **겹침 순서(B)**: 아래로 나가는 카드는 옆으로 완전히 선(`skimCross`) 뒤에야 들어오는 카드 뒤로 간다(`stackRank`). 절반 지점에서 바꾸면 느린 움직임에서 덜컹거린다.
+- **대기 모드**: 처음 열 때와 60초 동안 입력이 없을 때 한 장씩 부드럽게 넘어가며 끝에서 처음으로 돌아간다(`goTo(i, soft=true)`). 전체화면이 열려 있으면 먼저 닫는다. 입력이 들어오면 바로 사람에게 조작을 넘긴다. 기울기는 이동 전체에 걸쳐 고르게 바뀌어야 하고, B에서 카드가 뒤집히는 순간이 정확히 옆으로 선 때와 맞아야 덜컹이지 않는다.
+- **글자 레이어**: 제목·카테고리·페이지 번호는 `TEXT_Z`(4000)로 모든 카드·효과 위에 둔다(카드 최대 2000, 전체화면 5000).
+- **대상 화면**: 가로 화면(iPad, 가로로 든 휴대폰)만 상정한다. 세로 화면은 고려하지 않는다.
+- **미리보기 사이트**: `https://outofthisweird.github.io/on-catalogue-crate/`(저장소 `outofthisweird/on-catalogue-crate`, `gh-pages`에 빌드 결과물만 있음). `redesign/crate` 브랜치에서 `VITE_BASE_PATH=/on-catalogue-crate/ VITE_CRATE_SITE=1 npm run build`로 만들고(main은 루트가 이미 크레이트라 `VITE_CRATE_SITE`가 필요 없다), **준하님이 명시적으로 요청할 때만** 올린다. 현재 올라가 있는 것은 B 고정 이전의 B/C 비교 버전이다.
