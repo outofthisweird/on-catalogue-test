@@ -1,6 +1,6 @@
 import type { CrateParams } from './crateLayout';
 
-type Mode = 'idle' | 'drag' | 'wheel' | 'spring';
+type Mode = 'idle' | 'drag' | 'wheel' | 'spring' | 'drift';
 
 interface Sample {
   t: number;
@@ -30,6 +30,8 @@ export class CrateEngine {
   private wheelTimer = 0;
   private raf = 0;
   private lastT = 0;
+  private driftSpeed = 0;
+  private driftGoal = 0;
 
   constructor(
     private count: number,
@@ -41,6 +43,35 @@ export class CrateEngine {
 
   get isMoving() {
     return this.mode !== 'idle';
+  }
+
+  /** Gliding on its own (idle showcase) */
+  get isDrifting() {
+    return this.mode === 'drift';
+  }
+
+  /** At the last card (or past it) */
+  get atEnd() {
+    return this.pos >= this.count - 1 - 0.001;
+  }
+
+  /**
+   * Glide forward on its own at `cardsPerSecond`, the centre card staying risen the whole way.
+   * Eases in from rest; stops at the last card. Any drag, wheel or goTo takes over.
+   */
+  drift(cardsPerSecond: number) {
+    window.clearTimeout(this.wheelTimer);
+    if (this.mode !== 'drift') this.driftSpeed = 0;
+    this.driftGoal = cardsPerSecond;
+    this.mode = 'drift';
+    this.kick();
+  }
+
+  /** Leave the glide and land on the nearest card ahead */
+  stopDrift() {
+    if (this.mode !== 'drift') return;
+    this.vel = this.driftSpeed;
+    this.springTo(Math.ceil(this.pos - 0.15));
   }
 
   /** Index of the card currently nearest the centre */
@@ -136,6 +167,18 @@ export class CrateEngine {
     this.lastT = now;
     const p = this.getParams();
 
+    if (this.mode === 'drift') {
+      // Ease up to speed over about a second, then glide; stop on the last card
+      this.driftSpeed += (this.driftGoal - this.driftSpeed) * (1 - Math.exp(-dt / 0.6));
+      this.pos = Math.min(this.count - 1, this.pos + this.driftSpeed * dt);
+      if (this.pos >= this.count - 1) {
+        this.vel = 0;
+        this.target = this.count - 1;
+        this.mode = 'idle';
+        this.restSince = now - p.settleDelay;
+      }
+    }
+
     if (this.mode === 'spring') {
       // Critically damped: lands without bouncing past the record
       const k = p.stiffness;
@@ -156,7 +199,8 @@ export class CrateEngine {
     }
 
     // The centre card rises only after the stack has been still for a moment, and drops at once
-    const resting = this.mode === 'idle' && now - this.restSince >= p.settleDelay;
+    // While drifting the stack stays in its risen, resting look
+    const resting = this.mode === 'drift' || (this.mode === 'idle' && now - this.restSince >= p.settleDelay);
     const goal = resting ? 1 : 0;
     const tau = (goal > this.settle ? p.settleTime : p.settleTime * 0.5) / 1000;
     this.settle += (goal - this.settle) * (1 - Math.exp(-dt / Math.max(0.001, tau)));
@@ -167,7 +211,7 @@ export class CrateEngine {
     // Drag and wheel get frames from kick() as input arrives; keep running only for what moves alone
     const settling = this.settle !== goal;
     const waitingForDelay = this.mode === 'idle' && !resting;
-    if (this.mode === 'spring' || settling || waitingForDelay) this.kick();
+    if (this.mode === 'spring' || this.mode === 'drift' || settling || waitingForDelay) this.kick();
   };
 
   private clampIndex(i: number) {

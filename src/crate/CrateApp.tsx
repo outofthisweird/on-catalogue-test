@@ -37,8 +37,8 @@ const BLUR_WINDOW = 8;
 const TEXT_Z = 4000;
 /** Without a touch for this long, the stack starts showing itself */
 const IDLE_MS = 60_000;
-/** Time each spread rests at the front while showing itself */
-const SHOWCASE_STEP_MS = 3200;
+/** Glide speed while the stack shows itself (cards per second) */
+const SHOWCASE_SPEED = 0.3;
 /** Depth of the soft-focus bands at the top and bottom of the stack (design px) */
 const STACK_BLUR_BAND = 220;
 /** Blur radii of the bands, inner to outer (CSS px); lighter than full screen's, since cards blur too */
@@ -147,7 +147,8 @@ export const CrateApp: React.FC = () => {
       if (veil) veil.style.opacity = pose.backside ? '1' : '0';
     }
     // Decoding while the stack moves makes WebKit stutter: keep background decodes for quiet moments
-    if (engineRef.current?.isMoving) holdPrefetch(250);
+    // (not during the slow idle glide, which is gentle enough and would otherwise never decode)
+    if (engineRef.current?.isMoving && !engineRef.current.isDrifting) holdPrefetch(250);
     const nearest = Math.min(CRATE_ITEMS.length - 1, Math.max(0, Math.round(pos)));
     if (nearest !== currentRef.current) {
       currentRef.current = nearest;
@@ -241,14 +242,14 @@ export const CrateApp: React.FC = () => {
     if (e) applyFrame(e.pos, e.settle);
   }, [applyFrame]);
 
-  // Idle showcase: on start, and after a minute without a touch, the stack walks through every
-  // spread on its own, one at a time, then rewinds to the first and goes round again. Any touch,
-  // wheel or key hands control straight back; left open, full screen closes back to the stack.
+  // Idle showcase: on start, and after a minute without a touch, the stack glides slowly through
+  // every spread with the front card kept risen, then rewinds to the first and goes round again.
+  // Any touch, wheel or key hands control straight back; left open, full screen closes first.
   useEffect(() => {
     let lastInput = -Infinity; // start in showcase mode
-    let lastStep = performance.now();
     const onInput = () => {
       lastInput = performance.now();
+      engineRef.current?.stopDrift();
     };
     const opts = { capture: true, passive: true } as const;
     window.addEventListener('pointerdown', onInput, opts);
@@ -256,20 +257,15 @@ export const CrateApp: React.FC = () => {
     window.addEventListener('keydown', onInput, opts);
     const timer = window.setInterval(() => {
       const e = engineRef.current;
-      const now = performance.now();
-      if (!e || now - lastInput < IDLE_MS) {
-        lastStep = now;
-        return;
-      }
+      if (!e || performance.now() - lastInput < IDLE_MS) return;
       if (openIndexRef.current !== null) {
         closeCard();
-        lastStep = now;
         return;
       }
-      if (e.isMoving || now - lastStep < SHOWCASE_STEP_MS) return;
-      lastStep = now;
-      const last = CRATE_ITEMS.length - 1;
-      e.goTo(e.current >= last ? 0 : e.current + 1);
+      if (e.isDrifting) return;
+      if (e.isMoving) return; // let a rewind (or anything else) land first
+      if (e.atEnd) e.goTo(0);
+      else e.drift(SHOWCASE_SPEED);
     }, 250);
     return () => {
       window.clearInterval(timer);
