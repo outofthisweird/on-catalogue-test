@@ -21,7 +21,7 @@ export interface CrateFrame {
 }
 
 /**
- * Scroll physics for the crate: finger drag with rubber-banding, flick inertia, a critically damped
+ * Scroll physics for the crate, an endless loop: finger drag, flick inertia, a critically damped
  * spring that lands on a whole card, and a separate `settle` value that rises once the stack rests.
  * Runs its own rAF loop and sleeps when nothing moves, so React never re-renders per frame.
  */
@@ -56,7 +56,12 @@ export class CrateEngine {
 
   /** Index of the card currently nearest the centre */
   get current() {
-    return this.clampIndex(Math.round(this.pos));
+    return this.wrapIndex(Math.round(this.pos));
+  }
+
+  /** Moving at a gentle showcase pace rather than under a person's hand */
+  get isSoft() {
+    return this.soft;
   }
 
   destroy() {
@@ -78,8 +83,7 @@ export class CrateEngine {
   dragMove(y: number, t: number) {
     if (this.mode !== 'drag') return;
     const perCard = this.getParams().dragPerCard * this.getUnit();
-    const raw = this.dragStartPos - (y - this.dragStartY) / perCard;
-    this.pos = this.rubber(raw);
+    this.pos = this.dragStartPos - (y - this.dragStartY) / perCard;
     this.pushSample(t);
     this.kick();
   }
@@ -100,7 +104,7 @@ export class CrateEngine {
       this.samples = [{ t, pos: this.pos }];
     }
     const perCard = this.getParams().dragPerCard * this.getUnit();
-    this.pos = this.rubber(this.pos + deltaY / perCard);
+    this.pos += deltaY / perCard;
     this.pushSample(t);
     this.kick();
     window.clearTimeout(this.wheelTimer);
@@ -110,11 +114,30 @@ export class CrateEngine {
     }, 120);
   }
 
-  /** Spring to a card; `soft` moves it slowly and lets the front card rise and sink gently */
+  /**
+   * Spring to a card the short way round the loop; `soft` moves it slowly and lets the front
+   * card rise and sink gently
+   */
   goTo(index: number, soft = false) {
+    const delta = this.wrapIndex(Math.round(index) - Math.round(this.pos));
+    this.goToRaw(Math.round(this.pos) + (delta > this.count / 2 ? delta - this.count : delta), soft);
+  }
+
+  /** Hold the stack at a position set from outside (the category dial), as if under a finger */
+  scrub(pos: number) {
+    window.clearTimeout(this.wheelTimer);
+    this.soft = false;
+    this.mode = 'drag';
+    this.vel = 0;
+    this.pos = pos;
+    this.kick();
+  }
+
+  /** Spring to an unwrapped position on the endless loop (laps included) */
+  goToRaw(pos: number, soft = false) {
     window.clearTimeout(this.wheelTimer);
     this.soft = soft;
-    this.springTo(index);
+    this.springTo(pos);
   }
 
   /** Seconds the stack has rested on its card, or 0 while moving */
@@ -125,7 +148,7 @@ export class CrateEngine {
   /** Put the stack on a card instantly, already risen (used while paging in full screen) */
   jumpTo(index: number) {
     window.clearTimeout(this.wheelTimer);
-    this.pos = this.target = this.clampIndex(index);
+    this.pos = this.target = this.wrapIndex(index);
     this.vel = 0;
     this.mode = 'idle';
     this.restSince = performance.now() - this.getParams().settleDelay;
@@ -135,8 +158,8 @@ export class CrateEngine {
   }
 
   step(delta: number) {
-    const base = this.mode === 'spring' ? this.target : this.current;
-    this.goTo(base + delta);
+    const base = this.mode === 'spring' ? this.target : Math.round(this.pos);
+    this.goToRaw(base + delta);
   }
 
   kick() {
@@ -146,7 +169,7 @@ export class CrateEngine {
   }
 
   private springTo(landing: number) {
-    this.target = this.clampIndex(Math.round(landing));
+    this.target = Math.round(landing);
     this.mode = 'spring';
     this.kick();
   }
@@ -173,6 +196,10 @@ export class CrateEngine {
         this.vel = 0;
         this.mode = 'idle';
         this.restSince = now;
+        // The loop has no ends: fold the position back into the first lap so it never grows
+        const lap = Math.floor(this.pos / this.count) * this.count;
+        this.pos -= lap;
+        this.target -= lap;
       }
     }
 
@@ -212,17 +239,8 @@ export class CrateEngine {
     if (this.mode === 'spring' || settling || waitingForDelay) this.kick();
   };
 
-  private clampIndex(i: number) {
-    return Math.min(this.count - 1, Math.max(0, i));
-  }
-
-  /** Resist dragging past the first and last card */
-  private rubber(raw: number) {
-    const max = this.count - 1;
-    const band = (over: number) => 0.6 * (1 - 1 / (over * 0.9 + 1));
-    if (raw < 0) return -band(-raw);
-    if (raw > max) return max + band(raw - max);
-    return raw;
+  private wrapIndex(i: number) {
+    return ((i % this.count) + this.count) % this.count;
   }
 
   private pushSample(t: number) {
