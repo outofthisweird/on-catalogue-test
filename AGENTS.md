@@ -46,3 +46,14 @@
   - `VITE_BASE_PATH=/on-catalogue-test/ npm run build`
   - `dist/` 결과물과 `.nojekyll` 파일을 `gh-pages` 브랜치 루트에 반영 후 `git push origin gh-pages` 실행
 - 배포 전 `dist/index.html`의 에셋 경로가 `/on-catalogue-test/`로 시작하는지 확인한다.
+
+## 6. QR 스티커 규격 및 Figma QR 관리 규칙
+- **QR 데이터(페이로드)**: 제품명이 아니라 **On 11자리 SKU(품번)** 문자열을 그대로 인코딩한다 (`[카테고리 1/2/3][성별 M/W/U][세대 E/F/G][시즌+모델ID 4자리][컬러코드 4자리]`, 예: `1WG31542563`).
+- **스티커 PNG 규격 (`public/assets/qr/*.png`)**:
+  - 캔버스 `450 × 522`, 순백색 배경(`#FFFFFF`), QR `327 × 327` (`x=63, y=63`, `M` 에러 보정, 보간 없음), 하단 중앙 영문 카테고리 라벨(`Inter`/`Helvetica Neue`, `37px`).
+  - 생성 후 반드시 바코드 디코더(macOS Vision 등)로 SKU 문자열이 정확히 읽히는지 검증한다.
+- **Figma QR 이미지 fill 크롭/스케일 버그 주의**:
+  - 기존 `IMAGE` fill의 `scaleMode`를 바꿀 때 `{ ...f, scaleMode: 'FIT' }`처럼 스프레드 복사하면 기존 `scalingFactor: 0.5`나 `imageTransform`(CROP 잔여값)이 남아 캔버스에서 1/4만 잘려 보이는 이슈가 발생한다.
+  - 수정 시 `scalingFactor`/`imageTransform`을 제거한 순수 fill(`{ type: 'IMAGE', scaleMode: 'FIT', imageHash }`)로 교체하거나, 문제가 남는 노드는 삭제 후 새 `RECTANGLE`을 만들어 깨끗한 `public/assets/qr/*.png`를 `upload_assets`로 재업로드한다.
+- **Figma QR 섹션 레이아웃 규격**:
+  - 각 페이지의 QR 섹션(`ADQR`, `TRQR`, `PRQR`, `PTEQR`, `POQR`)은 `#F4F4F5` 배경 + 가로 Auto Layout(`gap 20px`, `padding 32×28px`)으로 정리하며, 각 카드는 상단 고정 높이 제품명(`176×36px`, 중앙·하단 정렬) + 하단 흰색 둥근 QR 카드(`r=8`, `#E4E4E7` 테두리) 구조를 유지한다.
