@@ -92,7 +92,7 @@ export const DEFAULT_PARAMS: CrateParams = {
   depthDown: 40,
   frontNear: 160,
   frontLean: 0.78,
-  dofBlur: 0,
+  dofBlur: 1,
   dofMax: 3,
   liftBase: 40,
   liftSettled: 70,

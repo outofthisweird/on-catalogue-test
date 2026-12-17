@@ -37,6 +37,8 @@ const BLUR_WINDOW = 8;
 const TEXT_Z = 4000;
 /** Depth of the soft-focus bands at the top and bottom of the stack (design px) */
 const STACK_BLUR_BAND = 220;
+/** Blur radii of the bands, inner to outer (CSS px); lighter than full screen's, since cards blur too */
+const STACK_BLUR_RADII = [1, 2, 3, 5, 8];
 
 const TAP_SLOP = 8;
 const TAP_MAX_MS = 350;
@@ -468,8 +470,8 @@ export const CrateApp: React.FC = () => {
       </div>
 
       {/* Soft focus toward the top and bottom of the stack (under the text, over the cards) */}
-      <ProgressiveBlur side="top" size={STACK_BLUR_BAND * u} radii={[1, 2, 4, 8, 14]} zIndex={TEXT_Z - 1} />
-      <ProgressiveBlur side="bottom" size={STACK_BLUR_BAND * u} radii={[1, 2, 4, 8, 14]} zIndex={TEXT_Z - 1} />
+      <ProgressiveBlur side="top" size={STACK_BLUR_BAND * u} radii={STACK_BLUR_RADII} zIndex={TEXT_Z - 1} />
+      <ProgressiveBlur side="bottom" size={STACK_BLUR_BAND * u} radii={STACK_BLUR_RADII} zIndex={TEXT_Z - 1} />
 
       {/* Header */}
       <div
