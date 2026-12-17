@@ -3,6 +3,7 @@ import {
   clearHost,
   createCanvas,
   devicePixels,
+  isTransparentSrc,
   loadBitmap,
   paintCover,
   peekAnySize,
@@ -40,7 +41,7 @@ export const BitmapCanvas: React.FC<BitmapCanvasProps> = React.memo(
       let timer = 0;
 
       if (!showIn(host, spec)) {
-        const standIn = createCanvas(spec.width, spec.height);
+        const standIn = createCanvas(spec.width, spec.height, isTransparentSrc(src));
         const region = placeholderRef.current;
         const anySize = peekAnySize(src);
         if (anySize) paintCover(standIn, anySize);

@@ -137,8 +137,12 @@ async function decodeSpec({ src, width, height }: BitmapSpec): Promise<Drawable>
 // Painting
 // ---------------------------------------------------------------------------
 
-export function createCanvas(width: number, height: number): HTMLCanvasElement {
+/** PNG/WebP sources may carry transparency (the crate's soft-edged blur copies); JPEGs never do */
+export const isTransparentSrc = (src: string) => /\.(png|webp)$/i.test(src);
+
+export function createCanvas(width: number, height: number, transparent = false): HTMLCanvasElement {
   const canvas = document.createElement('canvas');
+  if (transparent) canvas.dataset.alpha = '1';
   canvas.width = width;
   canvas.height = height;
   canvas.className = 'absolute inset-0 w-full h-full block pointer-events-none select-none';
@@ -151,9 +155,12 @@ export function paintCover(
   source: Drawable | null,
   region: Region = { x: 0, y: 0, width: 1, height: 1 }
 ) {
-  const ctx = canvas.getContext('2d', { alpha: false });
+  const transparent = canvas.dataset.alpha === '1';
+  const ctx = canvas.getContext('2d', { alpha: transparent });
   if (!ctx) return;
+  if (transparent) ctx.clearRect(0, 0, canvas.width, canvas.height);
   if (!source) {
+    if (transparent) return;
     ctx.fillStyle = '#ffffff';
     ctx.fillRect(0, 0, canvas.width, canvas.height);
     return;
@@ -186,7 +193,7 @@ function release(drawable: Drawable) {
 async function prepare(spec: BitmapSpec): Promise<Drawable> {
   const decoded = await decodeSpec(spec);
   if (!spec.width || !spec.height) return decoded;
-  const canvas = createCanvas(spec.width, spec.height);
+  const canvas = createCanvas(spec.width, spec.height, isTransparentSrc(spec.src));
   paintCover(canvas, decoded);
   release(decoded);
   return canvas;
@@ -266,7 +273,7 @@ export function showIn(host: HTMLElement, spec: BitmapSpec): boolean {
     host.replaceChildren(ready);
   } else {
     // Same photo is already on screen somewhere else (e.g. still flying to the back of the deck)
-    const copy = createCanvas(spec.width, spec.height);
+    const copy = createCanvas(spec.width, spec.height, isTransparentSrc(spec.src));
     paintCover(copy, ready);
     host.replaceChildren(copy);
   }

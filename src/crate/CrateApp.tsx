@@ -2,7 +2,7 @@ import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from
 import { AnimatePresence } from 'framer-motion';
 import { CRATE_CATEGORIES, CRATE_ITEMS, formatPage } from './crateItems';
 import { CrateEngine } from './crateEngine';
-import { BLUR_LEVELS, blurSrc } from './crateItems';
+import { BLUR_EDGE, BLUR_LEVELS, BLUR_PADS, BLUR_WIDTH, blurSrc } from './crateItems';
 import {
   CRATE_STYLES,
   DEFAULT_PARAMS,
@@ -50,6 +50,7 @@ export const CrateApp: React.FC = () => {
   styleRef.current = style;
   const veilRefs = useRef<(HTMLDivElement | null)[]>([]);
   const blurRefs = useRef<(HTMLDivElement | null)[][]>([]);
+  const sharpRefs = useRef<(HTMLDivElement | null)[]>([]);
   const paramsRef = useRef<CrateParams>({ ...DEFAULT_PARAMS });
   const [params, setParams] = useState<CrateParams>(paramsRef.current);
   const [unit, setUnit] = useState(readUnit);
@@ -94,17 +95,26 @@ export const CrateApp: React.FC = () => {
       el.style.transform = pose.transform;
       el.style.zIndex = String(pose.zIndex);
       el.style.opacity = String(pose.opacity);
-      // Depth of field without a live CSS blur (which stalls WebKit): fade in a pre-blurred copy
-      // Depth of field from pre-blurred Gaussian copies: the level under the card's blur sits fully
-      // on, the next one fades in over it, so stepping between levels never pops
+      // Depth of field from pre-blurred Gaussian copies whose edges (frame included) blur out too.
+      // Level 1 sits under the sharp card, which fades away over it; each higher level fades in
+      // over the one below, so stepping between levels never pops.
       const layers = blurRefs.current[i];
+      const sharp = sharpRefs.current[i];
+      const b = layers ? pose.blur : 0;
+      const base = Math.floor(b);
+      const frac = b - base;
+      if (sharp) {
+        const v = base === 0 ? (1 - frac).toFixed(2) : '0';
+        if (sharp.style.opacity !== v) {
+          sharp.style.opacity = v;
+          sharp.style.visibility = v === '0.00' || v === '0' ? 'hidden' : 'visible';
+        }
+      }
       if (layers) {
-        const base = Math.floor(pose.blur);
-        const frac = pose.blur - base;
         for (let l = 1; l <= layers.length; l += 1) {
           const layer = layers[l - 1];
           if (!layer) continue;
-          const o = l <= base ? (l === base ? 1 : 0) : l === base + 1 ? frac : 0;
+          const o = b < 0.01 ? 0 : l === base ? 1 : l === base + 1 ? (l === 1 ? 1 : frac) : 0;
           const v = o > 0.01 ? o.toFixed(2) : '0';
           if (layer.style.opacity !== v) {
             layer.style.opacity = v;
@@ -378,45 +388,61 @@ export const CrateApp: React.FC = () => {
               transformOrigin: '50% 50%',
               backfaceVisibility: style === 'paper' ? 'visible' : 'hidden',
               WebkitBackfaceVisibility: style === 'paper' ? 'visible' : 'hidden',
-              background: '#fff',
-              outline: '1px solid rgba(0,0,0,0.14)',
             }}
           >
-            <BitmapCanvas
-              src={item.photo.src}
-              width={cardW * CARD_RASTER_BOOST}
-              height={cardH * CARD_RASTER_BOOST}
-            />
             {Math.abs(i - current) <= BLUR_WINDOW &&
-              Array.from({ length: BLUR_LEVELS }, (_, k) => (
-                <div
-                  key={k}
-                  ref={(el) => {
-                    (blurRefs.current[i] ??= [])[k] = el;
-                  }}
-                  className="pointer-events-none absolute top-0 left-0"
-                  style={{
-                    width: cardW * BLUR_RASTER,
-                    height: cardH * BLUR_RASTER,
-                    transform: `scale(${1 / BLUR_RASTER})`,
-                    transformOrigin: '0 0',
-                    opacity: 0,
-                    visibility: 'hidden',
-                  }}
-                >
-                  <BitmapCanvas
-                    src={blurSrc(item.photo.src, k + 1)}
-                    width={cardW * BLUR_RASTER}
-                    height={cardH * BLUR_RASTER}
-                  />
-                </div>
-              ))}
+              Array.from({ length: BLUR_LEVELS }, (_, k) => {
+                // The copy runs past the card by its outline and margin, scaled from BLUR_WIDTH px
+                const off = ((BLUR_PADS[k] + BLUR_EDGE) / BLUR_WIDTH) * cardW;
+                const w = cardW + off * 2;
+                const h = cardH + off * 2;
+                return (
+                  <div
+                    key={k}
+                    ref={(el) => {
+                      (blurRefs.current[i] ??= [])[k] = el;
+                    }}
+                    className="pointer-events-none absolute"
+                    style={{
+                      left: -off,
+                      top: -off,
+                      width: w * BLUR_RASTER,
+                      height: h * BLUR_RASTER,
+                      transform: `scale(${1 / BLUR_RASTER})`,
+                      transformOrigin: '0 0',
+                      opacity: 0,
+                      visibility: 'hidden',
+                      // Level 1 lies under the sharp card, the others over it
+                      zIndex: k === 0 ? 0 : 2,
+                    }}
+                  >
+                    <BitmapCanvas
+                      src={blurSrc(item.photo.src, k + 1)}
+                      width={w * BLUR_RASTER}
+                      height={h * BLUR_RASTER}
+                    />
+                  </div>
+                );
+              })}
+            <div
+              ref={(el) => {
+                sharpRefs.current[i] = el;
+              }}
+              className="absolute inset-0"
+              style={{ zIndex: 1, background: '#fff', outline: '1px solid rgba(0,0,0,0.14)' }}
+            >
+              <BitmapCanvas
+                src={item.photo.src}
+                width={cardW * CARD_RASTER_BOOST}
+                height={cardH * CARD_RASTER_BOOST}
+              />
+            </div>
             <div
               ref={(el) => {
                 veilRefs.current[i] = el;
               }}
               className="pointer-events-none absolute inset-0"
-              style={{ background: 'rgba(250,250,248,0.8)', opacity: 0 }}
+              style={{ zIndex: 3, background: 'rgba(250,250,248,0.8)', opacity: 0 }}
             />
           </div>
         ))}

@@ -59,8 +59,16 @@ export function crateOrder(grouped: boolean): number[] {
     .map((item) => item.index);
 }
 
-/** Gaussian blur levels made at build time (scripts/build-display-images.mjs); 0 is the sharp spread */
+/**
+ * Gaussian blur levels made at build time (scripts/build-display-images.mjs); 0 is the sharp spread.
+ * Each copy is BLUR_WIDTH px wide plus a BLUR_EDGE outline and a transparent margin of BLUR_PADS px on every side, where
+ * the paper's edge blurs out. Keep in step with the script.
+ */
 export const BLUR_LEVELS = 3;
+export const BLUR_WIDTH = 1200;
+export const BLUR_PADS = [7, 14, 24];
+/** Outline baked in around the print, inside the margin */
+export const BLUR_EDGE = 2;
 /** The pre-blurred copy of a spread at one level (1..BLUR_LEVELS) */
 export const blurSrc = (src: string, level: number) =>
-  src.replace(/\/assets\/([^/]+\/[^/]+)$/, `/assets/display/blur${level}/$1`);
+  src.replace(/\/assets\/([^/]+\/[^/]+)\.jpe?g$/i, `/assets/display/blur${level}/$1.webp`);
