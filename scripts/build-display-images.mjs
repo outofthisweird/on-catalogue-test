@@ -11,6 +11,13 @@ import { fileURLToPath } from 'node:url';
 import sharp from 'sharp';
 
 const DISPLAY_WIDTH = 2880;
+/**
+ * Pre-blurred copies for the crate's depth of field (src/crate): one per level, small since they
+ * are soft anyway. Sigma is in output pixels; the crate card is about 700 design px wide.
+ * Keep in step with BLUR_LEVELS in src/crate/crateItems.ts.
+ */
+const BLUR_WIDTH = 1200;
+const BLUR_SIGMAS = [2.2, 4.5, 8];
 const NON_SPREAD_DIRS = new Set(['cutouts', 'qr', 'folders', 'display']);
 
 const assetsDir = fileURLToPath(new URL('../public/assets/', import.meta.url));
@@ -51,6 +58,23 @@ for (const folder of folders) {
       })
       .toFile(output);
     generated += 1;
+  }
+
+  for (let level = 1; level <= BLUR_SIGMAS.length; level += 1) {
+    const blurDir = path.join(displayDir, `blur${level}`, folder);
+    await mkdir(blurDir, { recursive: true });
+    for (const file of files) {
+      const master = path.join(assetsDir, folder, file);
+      const output = path.join(blurDir, file);
+      expected.add(output);
+      if ((await mtime(output)) >= (await mtime(master))) continue;
+      await sharp(master)
+        .resize({ width: BLUR_WIDTH, kernel: 'lanczos3' })
+        .blur(BLUR_SIGMAS[level - 1])
+        .jpeg({ quality: 82, progressive: false })
+        .toFile(output);
+      generated += 1;
+    }
   }
 }
 

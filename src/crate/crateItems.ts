@@ -58,3 +58,9 @@ export function crateOrder(grouped: boolean): number[] {
     .sort((a, b) => a.categoryIndex - b.categoryIndex || rank(a) - rank(b) || a.index - b.index)
     .map((item) => item.index);
 }
+
+/** Gaussian blur levels made at build time (scripts/build-display-images.mjs); 0 is the sharp spread */
+export const BLUR_LEVELS = 3;
+/** The pre-blurred copy of a spread at one level (1..BLUR_LEVELS) */
+export const blurSrc = (src: string, level: number) =>
+  src.replace(/\/assets\/([^/]+\/[^/]+)$/, `/assets/display/blur${level}/$1`);

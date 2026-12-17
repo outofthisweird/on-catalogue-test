@@ -44,9 +44,9 @@ export interface CrateParams {
   depthDown: number;
   /** Front-only style: share of the usual lean (lower = cards stand up more, showing more face) */
   frontLean: number;
-  /** Depth of field: how much soft-focus each card away from the aim gets (0 = off) */
+  /** Depth of field: blur levels gained per card away from the aim (0 = off) */
   dofBlur: number;
-  /** Depth of field: the most soft-focus any card gets (0..1) */
+  /** Depth of field: highest blur level any card reaches (up to 3) */
   dofMax: number;
   /** Front-only style: how far cards below the aim come toward the viewer (design px) */
   frontNear: number;
@@ -92,8 +92,8 @@ export const DEFAULT_PARAMS: CrateParams = {
   depthDown: 40,
   frontNear: 160,
   frontLean: 0.78,
-  dofBlur: 0.22,
-  dofMax: 0.55,
+  dofBlur: 0.9,
+  dofMax: 3,
   liftBase: 40,
   liftSettled: 70,
   riseSettled: 14,
@@ -129,7 +129,7 @@ export interface CardPose {
   visible: boolean;
   /** The card has turned over and shows its back */
   backside: boolean;
-  /** Depth of field, 0..1: opacity of the card's pre-blurred copy laid over it */
+  /** Depth of field: blur level, 0 (sharp) .. 3, fractional between levels */
   blur: number;
 }
 

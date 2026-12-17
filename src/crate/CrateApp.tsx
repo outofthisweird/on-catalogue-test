@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from
 import { AnimatePresence } from 'framer-motion';
 import { CRATE_CATEGORIES, CRATE_ITEMS, formatPage } from './crateItems';
 import { CrateEngine } from './crateEngine';
+import { BLUR_LEVELS, blurSrc } from './crateItems';
 import {
   CRATE_STYLES,
   DEFAULT_PARAMS,
@@ -23,8 +24,10 @@ import { holdPrefetch } from '../lib/bitmapStore';
 
 /** Cards are rasterised a bit larger than their box: the centre card is lifted and zoomed in 3D */
 const CARD_RASTER_BOOST = 1.2;
-/** Size of the soft-focus copy relative to the card: smaller = blurrier once stretched back up */
-const SOFT_SCALE = 0.07;
+/** Blurred copies hold no fine detail, so they are drawn at half size and scaled up */
+const BLUR_RASTER = 0.5;
+/** Blur layers are only kept for cards this close to the aim (they are never visible further out) */
+const BLUR_WINDOW = 8;
 
 const TAP_SLOP = 8;
 const TAP_MAX_MS = 350;
@@ -46,7 +49,7 @@ export const CrateApp: React.FC = () => {
   const styleRef = useRef(style);
   styleRef.current = style;
   const veilRefs = useRef<(HTMLDivElement | null)[]>([]);
-  const softRefs = useRef<(HTMLDivElement | null)[]>([]);
+  const blurRefs = useRef<(HTMLDivElement | null)[][]>([]);
   const paramsRef = useRef<CrateParams>({ ...DEFAULT_PARAMS });
   const [params, setParams] = useState<CrateParams>(paramsRef.current);
   const [unit, setUnit] = useState(readUnit);
@@ -92,8 +95,23 @@ export const CrateApp: React.FC = () => {
       el.style.zIndex = String(pose.zIndex);
       el.style.opacity = String(pose.opacity);
       // Depth of field without a live CSS blur (which stalls WebKit): fade in a pre-blurred copy
-      const soft = softRefs.current[i];
-      if (soft) soft.style.opacity = pose.blur.toFixed(3);
+      // Depth of field from pre-blurred Gaussian copies: the level under the card's blur sits fully
+      // on, the next one fades in over it, so stepping between levels never pops
+      const layers = blurRefs.current[i];
+      if (layers) {
+        const base = Math.floor(pose.blur);
+        const frac = pose.blur - base;
+        for (let l = 1; l <= layers.length; l += 1) {
+          const layer = layers[l - 1];
+          if (!layer) continue;
+          const o = l <= base ? (l === base ? 1 : 0) : l === base + 1 ? frac : 0;
+          const v = o > 0.01 ? o.toFixed(2) : '0';
+          if (layer.style.opacity !== v) {
+            layer.style.opacity = v;
+            layer.style.visibility = v === '0' ? 'hidden' : 'visible';
+          }
+        }
+      }
       // Back of the paper: the print shows through, mirrored and washed out
       const veil = veilRefs.current[i];
       if (veil) veil.style.opacity = pose.backside ? '1' : '0';
@@ -369,16 +387,30 @@ export const CrateApp: React.FC = () => {
               width={cardW * CARD_RASTER_BOOST}
               height={cardH * CARD_RASTER_BOOST}
             />
-            {/* Pre-blurred copy: a tiny bitmap stretched to the card reads as out of focus */}
-            <div
-              ref={(el) => {
-                softRefs.current[i] = el;
-              }}
-              className="pointer-events-none absolute inset-0"
-              style={{ opacity: 0 }}
-            >
-              <BitmapCanvas src={item.photo.src} width={cardW * SOFT_SCALE} height={cardH * SOFT_SCALE} />
-            </div>
+            {Math.abs(i - current) <= BLUR_WINDOW &&
+              Array.from({ length: BLUR_LEVELS }, (_, k) => (
+                <div
+                  key={k}
+                  ref={(el) => {
+                    (blurRefs.current[i] ??= [])[k] = el;
+                  }}
+                  className="pointer-events-none absolute top-0 left-0"
+                  style={{
+                    width: cardW * BLUR_RASTER,
+                    height: cardH * BLUR_RASTER,
+                    transform: `scale(${1 / BLUR_RASTER})`,
+                    transformOrigin: '0 0',
+                    opacity: 0,
+                    visibility: 'hidden',
+                  }}
+                >
+                  <BitmapCanvas
+                    src={blurSrc(item.photo.src, k + 1)}
+                    width={cardW * BLUR_RASTER}
+                    height={cardH * BLUR_RASTER}
+                  />
+                </div>
+              ))}
             <div
               ref={(el) => {
                 veilRefs.current[i] = el;
