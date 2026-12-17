@@ -68,7 +68,7 @@ export const BLUR_LEVELS = 3;
 export const BLUR_WIDTH = 1200;
 export const BLUR_PADS = [7, 14, 24];
 /** Outline baked in around the print, inside the margin */
-export const BLUR_EDGE = 2;
+export const BLUR_EDGE = 1;
 /** The pre-blurred copy of a spread at one level (1..BLUR_LEVELS) */
 export const blurSrc = (src: string, level: number) =>
   src.replace(/\/assets\/([^/]+\/[^/]+)\.jpe?g$/i, `/assets/display/blur${level}/$1.webp`);

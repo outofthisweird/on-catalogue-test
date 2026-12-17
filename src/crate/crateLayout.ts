@@ -92,7 +92,7 @@ export const DEFAULT_PARAMS: CrateParams = {
   depthDown: 40,
   frontNear: 160,
   frontLean: 0.78,
-  dofBlur: 0.9,
+  dofBlur: 1,
   dofMax: 3,
   liftBase: 40,
   liftSettled: 70,
@@ -209,7 +209,8 @@ export function poseCard(d: number, settle: number, p: CrateParams, u: number, s
     focus,
     visible: true,
     backside: angle < -90 || angle > 90,
-    // Sharp at the aim, softer the further a card is from it
-    blur: Math.min(p.dofMax, p.dofBlur * Math.max(0, ad - 0.35)),
+    // Sharp at the aim, one level softer per card away, so resting cards sit on whole levels and
+    // the in-between blends only show while the stack moves
+    blur: Math.min(p.dofMax, p.dofBlur * ad),
   };
 }

@@ -114,7 +114,9 @@ export const CrateApp: React.FC = () => {
         for (let l = 1; l <= layers.length; l += 1) {
           const layer = layers[l - 1];
           if (!layer) continue;
-          const o = b < 0.01 ? 0 : l === base ? 1 : l === base + 1 ? (l === 1 ? 1 : frac) : 0;
+          // Level 1 eases in under the fading sharp card, so its soft edge never shows on its own
+          const o =
+            b < 0.01 ? 0 : l === base ? 1 : l === base + 1 ? (l === 1 ? Math.min(1, frac * 2) : frac) : 0;
           const v = o > 0.01 ? o.toFixed(2) : '0';
           if (layer.style.opacity !== v) {
             layer.style.opacity = v;
@@ -178,11 +180,12 @@ export const CrateApp: React.FC = () => {
     return { left: r.left, top: r.top, width: r.width, height: r.height };
   };
 
-  // Switching style re-poses the stack where it stands
-  useEffect(() => {
+  // Switching style re-poses the stack where it stands; so does a new aim, whose nearby cards
+  // have just mounted their blur layers and would otherwise stay sharp until the next move
+  useLayoutEffect(() => {
     const e = engineRef.current;
     if (e) applyFrame(e.pos, e.settle);
-  }, [style, applyFrame]);
+  }, [style, current, applyFrame]);
 
   const openCard = useCallback((index: number) => {
     const rect = cardRect(index);
