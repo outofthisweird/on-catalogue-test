@@ -5,6 +5,15 @@ import { CrateEngine } from './crateEngine';
 import { DEFAULT_PARAMS, DESIGN_H, DESIGN_W, SPREAD_ASPECT, poseCard, type CrateParams } from './crateLayout';
 import { TunePanel } from './TunePanel';
 import { CrateViewer, type Rect } from './CrateViewer';
+import { BitmapCanvas } from '../components/BitmapCanvas';
+import { PinchZoomPreview, type PreviewSession } from '../components/PinchZoomPreview';
+import { CutoutLightbox, type CutoutLightboxSession } from '../components/CutoutLightbox';
+import { QrLightbox } from '../components/QrLightbox';
+import type { CutoutPhoto, QrCodeItem } from '../data/testBuildFolders';
+import { holdPrefetch } from '../lib/bitmapStore';
+
+/** Cards are rasterised a bit larger than their box: the centre card is lifted and zoomed in 3D */
+const CARD_RASTER_BOOST = 1.2;
 
 const TAP_SLOP = 8;
 const TAP_MAX_MS = 350;
@@ -22,7 +31,10 @@ export const CrateApp: React.FC = () => {
   const [unit, setUnit] = useState(readUnit);
   const unitRef = useRef(unit);
   const cardRefs = useRef<(HTMLDivElement | null)[]>([]);
-  const shadeRefs = useRef<(HTMLDivElement | null)[]>([]);
+  const pageRef = useRef<HTMLDivElement | null>(null);
+  const [cutoutSession, setCutoutSession] = useState<CutoutLightboxSession | null>(null);
+  const [qrSession, setQrSession] = useState<{ qr: QrCodeItem; siblings: QrCodeItem[] } | null>(null);
+  const [previewSession, setPreviewSession] = useState<PreviewSession | null>(null);
   const engineRef = useRef<CrateEngine | null>(null);
   const [current, setCurrent] = useState(0);
   const currentRef = useRef(0);
@@ -56,9 +68,9 @@ export const CrateApp: React.FC = () => {
       el.style.transform = pose.transform;
       el.style.zIndex = String(pose.zIndex);
       el.style.opacity = String(pose.opacity);
-      const shade = shadeRefs.current[i];
-      if (shade) shade.style.opacity = String(pose.focus);
     }
+    // Decoding while the stack moves makes WebKit stutter: keep background decodes for quiet moments
+    if (engineRef.current?.isMoving) holdPrefetch(250);
     const nearest = Math.min(CRATE_ITEMS.length - 1, Math.max(0, Math.round(pos)));
     if (nearest !== currentRef.current) {
       currentRef.current = nearest;
@@ -130,6 +142,9 @@ export const CrateApp: React.FC = () => {
     if (index === null) return;
     setCloseRect(cardRect(index));
     setOpenIndex(null);
+    setCutoutSession(null);
+    setQrSession(null);
+    setPreviewSession(null);
   }, []);
 
   // Once the close animation finishes, give the card back to the stack
@@ -233,6 +248,32 @@ export const CrateApp: React.FC = () => {
     return () => window.removeEventListener('keydown', onKey);
   }, [handleTap]);
 
+  // Live rect of a cutout on the full-screen spread (cutout lightbox opens from / returns to it)
+  const getCutoutRect = useCallback(
+    (cutoutId: string): Rect | null => {
+      const page = pageRef.current;
+      const cutout = openIndex !== null ? CRATE_ITEMS[openIndex].photo.cutouts?.find((c) => c.id === cutoutId) : null;
+      if (!page || !cutout) return null;
+      const r = page.getBoundingClientRect();
+      return {
+        left: r.left + (cutout.x / DESIGN_W) * r.width,
+        top: r.top + (cutout.y / DESIGN_H) * r.height,
+        width: (cutout.width / DESIGN_W) * r.width,
+        height: (cutout.height / DESIGN_H) * r.height,
+      };
+    },
+    [openIndex]
+  );
+
+  const getPreviewTarget = useCallback((): PreviewSession | null => {
+    const page = pageRef.current;
+    if (openIndex === null || !page || cutoutSession || qrSession) return null;
+    const r = page.getBoundingClientRect();
+    if (r.width <= 0 || r.height <= 0) return null;
+    const photo = CRATE_ITEMS[openIndex].photo;
+    return { photoId: photo.id, src: photo.src, homeRect: { left: r.left, top: r.top, width: r.width, height: r.height } };
+  }, [openIndex, cutoutSession, qrSession]);
+
   const u = unit;
   const cardW = params.cardWidth * u;
   const cardH = cardW / SPREAD_ASPECT;
@@ -248,10 +289,13 @@ export const CrateApp: React.FC = () => {
     height: fitH,
   };
 
+  const openItem = openIndex !== null ? CRATE_ITEMS[openIndex] : null;
+
   return (
+    <>
     <div
       ref={stageRef}
-      className="fixed inset-0 overflow-hidden bg-white text-black"
+      className="fixed inset-0 overflow-clip bg-white text-black"
       style={{ touchAction: 'none', ['--u' as string]: `${u}px` }}
       onPointerDown={onPointerDown}
       onPointerMove={onPointerMove}
@@ -281,20 +325,15 @@ export const CrateApp: React.FC = () => {
               transformOrigin: '50% 50%',
               backfaceVisibility: 'hidden',
               WebkitBackfaceVisibility: 'hidden',
+              background: '#fff',
+              outline: '1px solid rgba(0,0,0,0.14)',
             }}
           >
-            <PlaceholderCard label={`${item.categoryName} · ${formatPage(item.page)}`} u={u} />
-            <div
-              ref={(el) => {
-                shadeRefs.current[i] = el;
-              }}
-              className="absolute inset-0 flex items-center justify-center"
-              style={{ background: '#444', opacity: 0, outline: '1px solid #222', outlineOffset: -1 }}
-            >
-              <span style={{ color: '#fff', fontSize: 22 * u, letterSpacing: '0.04em', fontWeight: 500 }}>
-                {item.categoryName} · {formatPage(item.page)}
-              </span>
-            </div>
+            <BitmapCanvas
+              src={item.photo.src}
+              width={cardW * CARD_RASTER_BOOST}
+              height={cardH * CARD_RASTER_BOOST}
+            />
           </div>
         ))}
       </div>
@@ -356,7 +395,14 @@ export const CrateApp: React.FC = () => {
             originRect={openRect}
             fullRect={fullRect}
             u={u}
+            blocked={!!(cutoutSession || qrSession || previewSession)}
+            lifted={!!previewSession}
+            pageRef={pageRef}
             onIndexChange={onViewerIndexChange}
+            onCutoutTap={(cutout, originRect) =>
+              setCutoutSession({ photoId: CRATE_ITEMS[openIndex].photo.id, cutout, originRect })
+            }
+            onOpenQr={(qr, siblings) => setQrSession({ qr, siblings })}
             onClose={closeCard}
           />
         )}
@@ -364,16 +410,34 @@ export const CrateApp: React.FC = () => {
 
       {showTune && <TunePanel params={params} onChange={updateParams} />}
     </div>
+
+    {/* Layers over full screen, shared with the folder view: pinch-zoom, cutout and QR */}
+    <PinchZoomPreview
+      enabled={openItem !== null && !cutoutSession && !qrSession}
+      getActiveTarget={getPreviewTarget}
+      session={previewSession}
+      onSessionChange={setPreviewSession}
+    />
+    <CutoutLightbox
+      session={cutoutSession}
+      spreadSrc={openItem?.photo.src ?? ''}
+      siblings={openItem?.photo.cutouts ?? []}
+      getOriginRect={getCutoutRect}
+      onSelectCutout={(cutout: CutoutPhoto) =>
+        setCutoutSession((prev) =>
+          prev ? { ...prev, cutout, originRect: getCutoutRect(cutout.id) ?? prev.originRect } : prev
+        )
+      }
+      onClose={() => setCutoutSession(null)}
+    />
+    <QrLightbox
+      session={qrSession && openItem ? { photoId: openItem.photo.id, qr: qrSession.qr } : null}
+      siblings={qrSession?.siblings ?? []}
+      onSelectQr={(qr) => setQrSession((prev) => (prev ? { ...prev, qr } : prev))}
+      onClose={() => setQrSession(null)}
+    />
+    </>
   );
 };
-
-const PlaceholderCard: React.FC<{ label: string; u: number }> = ({ label, u }) => (
-  <div
-    className="absolute inset-0 flex items-end"
-    style={{ background: '#E4E4E4', outline: '1px solid #6E6E6E', outlineOffset: -1 }}
-  >
-    <span style={{ padding: 14 * u, fontSize: 15 * u, color: '#8A8A8A', letterSpacing: '0.04em' }}>{label}</span>
-  </div>
-);
 
 export default CrateApp;

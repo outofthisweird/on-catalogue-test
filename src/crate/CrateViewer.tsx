@@ -1,13 +1,19 @@
-import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { animate, motion, useMotionValue, useTransform } from 'framer-motion';
-import { CRATE_ITEMS, formatPage } from './crateItems';
+import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { AnimatePresence, animate, motion, useMotionValue, useTransform } from 'framer-motion';
+import { ArrowDownUp, ChevronLeft, ChevronRight, QrCode, X } from 'lucide-react';
+import type { CutoutPhoto, QrCodeItem } from '../data/testBuildFolders';
+import { SHEET_DESIGN_H, SHEET_DESIGN_W } from '../lib/sheetLayout';
+import { devicePixels, holdPrefetch, setPrefetchWindow } from '../lib/bitmapStore';
+import { BitmapCanvas } from '../components/BitmapCanvas';
+import type { RectBox } from '../components/CutoutLightbox';
+import {
+  CRATE_ITEMS,
+  GENDER_LABEL,
+  canSortCategory,
+  orderWithCategorySorted,
+} from './crateItems';
 
-export interface Rect {
-  left: number;
-  top: number;
-  width: number;
-  height: number;
-}
+export type Rect = RectBox;
 
 interface CrateViewerProps {
   index: number;
@@ -16,67 +22,160 @@ interface CrateViewerProps {
   originRect: Rect;
   fullRect: Rect;
   u: number;
+  /** A cutout, QR or pinch-zoom layer is open on top: ignore gestures and keys */
+  blocked: boolean;
+  /** Pinch-zoom has lifted the spread into its own layer: hide ours */
+  lifted: boolean;
+  /** The element showing the current spread, for cutout and pinch-zoom geometry */
+  pageRef: React.MutableRefObject<HTMLDivElement | null>;
   onIndexChange: (index: number) => void;
+  onCutoutTap: (cutout: CutoutPhoto, originRect: Rect) => void;
+  onOpenQr: (qr: QrCodeItem, siblings: QrCodeItem[]) => void;
   onClose: () => void;
 }
 
 const TAP_SLOP = 8;
 const PAGE_SPRING = { type: 'spring' as const, stiffness: 320, damping: 36, mass: 0.9 };
+const MOTION_HOLD_MS = 450;
+
+interface DragState {
+  id: number;
+  x: number;
+  y: number;
+  t: number;
+  horizontal: boolean | null;
+  cutoutId: string | null;
+  samples: { t: number; x: number }[];
+}
 
 /**
- * Full-screen spread. Swipe left/right (or arrow keys) to page through the crate; tap or swipe
- * up/down to go back to the stack.
- * Pages sit on one horizontal track at their absolute index, so changing page never needs the
- * track to be reset mid-animation.
+ * Full-screen spread. Swipe left/right (or arrow keys) to page through the crate; tap empty space
+ * or swipe up/down to go back to the stack. Tapping a photo on the spread enlarges it; the bottom
+ * bar offers QR codes and, inside a category, regrouping men's and women's looks.
  */
-export const CrateViewer: React.FC<CrateViewerProps> = ({ index, originRect, fullRect, u, onIndexChange, onClose }) => {
-  const last = CRATE_ITEMS.length - 1;
+export const CrateViewer: React.FC<CrateViewerProps> = ({
+  index,
+  originRect,
+  fullRect,
+  u,
+  blocked,
+  lifted,
+  pageRef,
+  onIndexChange,
+  onCutoutTap,
+  onOpenQr,
+  onClose,
+}) => {
+  const item = CRATE_ITEMS[index];
+
+  // Regrouping lives only in full screen and only inside the category it was turned on in
+  const [sortedCategory, setSortedCategory] = useState<number | null>(null);
+  const order = useMemo(() => orderWithCategorySorted(sortedCategory), [sortedCategory]);
+  const position = order.indexOf(index);
+  const last = order.length - 1;
   const pitch = fullRect.width + 48 * u;
-  const x = useMotionValue(-index * pitch);
+
+  const x = useMotionValue(-position * pitch);
   // Vertical pull-to-close: the spread follows the finger and shrinks a little
   const y = useMotionValue(0);
   const pullScale = useTransform(y, (v) => 1 - Math.min(1, Math.abs(v) / fullRect.height) * 0.18);
   // Neighbour pages only show while paging, so the open/close morph shows one card
   const [paging, setPaging] = useState(false);
-  const indexRef = useRef(index);
-  indexRef.current = index;
-  const drag = useRef<{ id: number; x: number; y: number; t: number; horizontal: boolean | null; samples: { t: number; x: number }[] } | null>(null);
+  const positionRef = useRef(position);
+  positionRef.current = position;
+  const orderRef = useRef(order);
+  orderRef.current = order;
+  const blockedRef = useRef(blocked);
+  blockedRef.current = blocked;
+  const drag = useRef<DragState | null>(null);
+  const pointers = useRef(new Set<number>());
 
-  const settleTo = useCallback(
+  // Regrouping moves the current spread to another slot of the track: follow it without animating
+  useLayoutEffect(() => {
+    x.set(-positionRef.current * pitch);
+  }, [order, pitch, x]);
+
+  // Keep the spreads around the current one decoded at full-screen size
+  useEffect(() => {
+    const w = devicePixels(fullRect.width);
+    const h = devicePixels(fullRect.height);
+    const near = [0, 1, -1, 2, -2]
+      .map((k) => order[position + k])
+      .filter((i): i is number => i !== undefined)
+      .map((i) => ({ src: CRATE_ITEMS[i].photo.src, width: w, height: h }));
+    setPrefetchWindow(near);
+  }, [order, position, fullRect.width, fullRect.height]);
+
+  const goToPosition = useCallback(
     (target: number, velocity = 0) => {
-      const clamped = Math.min(last, Math.max(0, target));
-      if (clamped !== indexRef.current) onIndexChange(clamped);
+      const clamped = Math.min(orderRef.current.length - 1, Math.max(0, target));
+      holdPrefetch(MOTION_HOLD_MS);
       setPaging(true);
+      if (clamped !== positionRef.current) onIndexChange(orderRef.current[clamped]);
       animate(x, -clamped * pitch, { ...PAGE_SPRING, velocity }).then(() => {
-        if (indexRef.current === clamped) setPaging(false);
+        if (positionRef.current === clamped) setPaging(false);
       });
     },
-    [last, onIndexChange, pitch, x]
+    [onIndexChange, pitch, x]
   );
+
+  // Leaving the regrouped category puts the crate back in its normal order
+  useEffect(() => {
+    if (sortedCategory !== null && item.categoryIndex !== sortedCategory) setSortedCategory(null);
+  }, [item.categoryIndex, sortedCategory]);
 
   useEffect(() => {
     const onKey = (ev: KeyboardEvent) => {
-      if (ev.key === 'ArrowRight' || ev.key === 'ArrowDown') settleTo(indexRef.current + 1);
-      else if (ev.key === 'ArrowLeft' || ev.key === 'ArrowUp') settleTo(indexRef.current - 1);
+      if (blockedRef.current) return;
+      if (ev.key === 'ArrowRight' || ev.key === 'ArrowDown') goToPosition(positionRef.current + 1);
+      else if (ev.key === 'ArrowLeft' || ev.key === 'ArrowUp') goToPosition(positionRef.current - 1);
       else if (ev.key === 'Escape' || ev.key === 'Enter' || ev.key === ' ') onClose();
       else return;
       ev.preventDefault();
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [onClose, settleTo]);
+  }, [goToPosition, onClose]);
+
+  const cutoutRect = (cutoutId: string): Rect | null => {
+    const page = pageRef.current;
+    const cutout = item.photo.cutouts?.find((c) => c.id === cutoutId);
+    if (!page || !cutout) return null;
+    const r = page.getBoundingClientRect();
+    return {
+      left: r.left + (cutout.x / SHEET_DESIGN_W) * r.width,
+      top: r.top + (cutout.y / SHEET_DESIGN_H) * r.height,
+      width: (cutout.width / SHEET_DESIGN_W) * r.width,
+      height: (cutout.height / SHEET_DESIGN_H) * r.height,
+    };
+  };
+
+  const cancelDrag = () => {
+    if (!drag.current) return;
+    drag.current = null;
+    animate(y, 0, PAGE_SPRING);
+    goToPosition(positionRef.current);
+  };
 
   const onPointerDown = (ev: React.PointerEvent<HTMLDivElement>) => {
     ev.stopPropagation();
-    if (drag.current) return;
+    pointers.current.add(ev.pointerId);
+    if (blocked) return;
+    // A second finger means pinch-zoom: let it have the gesture
+    if (pointers.current.size > 1) {
+      cancelDrag();
+      return;
+    }
     ev.currentTarget.setPointerCapture(ev.pointerId);
     x.stop();
+    const cutoutEl = (ev.target as HTMLElement).closest<HTMLElement>('[data-cutout]');
     drag.current = {
       id: ev.pointerId,
       x: ev.clientX,
       y: ev.clientY,
       t: performance.now(),
       horizontal: null,
+      cutoutId: cutoutEl?.dataset.cutout ?? null,
       samples: [{ t: performance.now(), x: ev.clientX }],
     };
   };
@@ -89,6 +188,7 @@ export const CrateViewer: React.FC<CrateViewerProps> = ({ index, originRect, ful
     if (d.horizontal === null) {
       if (Math.hypot(dx, dy) < TAP_SLOP) return;
       d.horizontal = Math.abs(dx) >= Math.abs(dy);
+      holdPrefetch(MOTION_HOLD_MS);
       if (d.horizontal) setPaging(true);
     }
     if (!d.horizontal) {
@@ -98,48 +198,61 @@ export const CrateViewer: React.FC<CrateViewerProps> = ({ index, originRect, ful
     const now = performance.now();
     d.samples.push({ t: now, x: ev.clientX });
     while (d.samples.length > 2 && d.samples[0].t < now - 100) d.samples.shift();
-    // Resist past the first and last spread
-    const atEdge = (index === 0 && dx > 0) || (index === last && dx < 0);
-    x.set(-index * pitch + (atEdge ? dx * 0.3 : dx));
+    const pos = positionRef.current;
+    const atEdge = (pos === 0 && dx > 0) || (pos === last && dx < 0);
+    x.set(-pos * pitch + (atEdge ? dx * 0.3 : dx));
   };
 
   const onPointerUp = (ev: React.PointerEvent<HTMLDivElement>) => {
+    pointers.current.delete(ev.pointerId);
     const d = drag.current;
     if (!d || d.id !== ev.pointerId) return;
     drag.current = null;
     const dx = ev.clientX - d.x;
     const dy = ev.clientY - d.y;
+
     if (d.horizontal === null) {
-      if (ev.type === 'pointerup' && Math.hypot(dx, dy) < TAP_SLOP) onClose();
+      if (ev.type !== 'pointerup' || Math.hypot(dx, dy) >= TAP_SLOP) return;
+      const cutout = d.cutoutId ? item.photo.cutouts?.find((c) => c.id === d.cutoutId) : undefined;
+      const rect = cutout ? cutoutRect(cutout.id) : null;
+      if (cutout && rect) onCutoutTap(cutout, rect);
+      else onClose();
       return;
     }
+
     if (!d.horizontal) {
       // Swipe up or down: back to browsing the stack
       const span = (performance.now() - d.t) / 1000;
       const flick = span > 0 && Math.abs(dy) > 40 * u && Math.abs(dy) / span > 600;
-      if (Math.abs(dy) > fullRect.height * 0.12 || flick) {
-        animate(y, 0, PAGE_SPRING);
-        onClose();
-      } else {
-        animate(y, 0, PAGE_SPRING);
-      }
+      animate(y, 0, PAGE_SPRING);
+      if (Math.abs(dy) > fullRect.height * 0.12 || flick) onClose();
       return;
     }
+
     const first = d.samples[0];
     const lastSample = d.samples[d.samples.length - 1];
     const span = (lastSample.t - first.t) / 1000;
     const velocity = span > 0 ? (lastSample.x - first.x) / span : 0;
-    let target = index;
-    if (dx < -fullRect.width * 0.18 || velocity < -450) target = index + 1;
-    else if (dx > fullRect.width * 0.18 || velocity > 450) target = index - 1;
-    settleTo(target, velocity);
+    const pos = positionRef.current;
+    let target = pos;
+    if (dx < -fullRect.width * 0.18 || velocity < -450) target = pos + 1;
+    else if (dx > fullRect.width * 0.18 || velocity > 450) target = pos - 1;
+    goToPosition(target, velocity);
   };
 
-  const pages = [index - 1, index, index + 1].filter((i) => i >= 0 && i <= last);
+  const visiblePositions = [position - 1, position, position + 1].filter((p) => p >= 0 && p <= last);
+  const qrCodes = item.photo.qrCodes ?? [];
+  const sortable = canSortCategory(item.categoryIndex);
+  const isSorted = sortedCategory === item.categoryIndex;
+  const inCategory = order.filter((i) => CRATE_ITEMS[i].categoryIndex === item.categoryIndex);
+  const categoryPos = inCategory.indexOf(index);
+  const tag = item.gender ? GENDER_LABEL[item.gender] : 'COVER';
 
   return (
     <motion.div
-      className="absolute inset-0 overflow-hidden"
+      // clip, not hidden: an overflow-hidden box can still be scrolled by focus and arrow keys,
+      // which would slide the whole full-screen layer off its place
+      className="absolute inset-0 overflow-clip"
       style={{ zIndex: 5000, touchAction: 'none' }}
       onPointerDown={onPointerDown}
       onPointerMove={onPointerMove}
@@ -163,25 +276,139 @@ export const CrateViewer: React.FC<CrateViewerProps> = ({ index, originRect, ful
         transition={{ type: 'spring', stiffness: 260, damping: 30, mass: 0.9 }}
       >
         <motion.div className="absolute inset-0" style={{ y, scale: pullScale }}>
-        <motion.div className="absolute inset-0" style={{ x }}>
-          {pages.map((i) => (
-            <div
-              key={CRATE_ITEMS[i].photo.id}
-              className="absolute top-0 flex h-full w-full items-center justify-center"
-              style={{
-                left: i * pitch,
-                background: '#444',
-                visibility: i === index || paging ? 'visible' : 'hidden',
-              }}
-            >
-              <span style={{ color: '#fff', fontSize: 28 * u, letterSpacing: '0.04em', fontWeight: 500 }}>
-                {CRATE_ITEMS[i].categoryName} · {formatPage(CRATE_ITEMS[i].page)}
-              </span>
-            </div>
-          ))}
-        </motion.div>
+          <motion.div className="absolute inset-0" style={{ x }}>
+            {visiblePositions.map((p) => {
+              const photo = CRATE_ITEMS[order[p]].photo;
+              const isCurrent = p === position;
+              return (
+                <div
+                  key={photo.id}
+                  ref={
+                    isCurrent
+                      ? (el) => {
+                          pageRef.current = el;
+                        }
+                      : undefined
+                  }
+                  className="absolute top-0 h-full w-full overflow-hidden bg-white"
+                  style={{
+                    left: p * pitch,
+                    outline: '1px solid rgba(0,0,0,0.08)',
+                    visibility: (isCurrent && !lifted) || (!isCurrent && paging) ? 'visible' : 'hidden',
+                  }}
+                >
+                  <BitmapCanvas src={photo.src} width={fullRect.width} height={fullRect.height} />
+                  {isCurrent &&
+                    photo.cutouts?.map((cutout) => (
+                      <div
+                        key={cutout.id}
+                        data-cutout={cutout.id}
+                        aria-label={cutout.label ? `확대 보기: ${cutout.label}` : '사진 확대 보기'}
+                        className="absolute cursor-zoom-in"
+                        style={{
+                          left: `${(cutout.x / SHEET_DESIGN_W) * 100}%`,
+                          top: `${(cutout.y / SHEET_DESIGN_H) * 100}%`,
+                          width: `${(cutout.width / SHEET_DESIGN_W) * 100}%`,
+                          height: `${(cutout.height / SHEET_DESIGN_H) * 100}%`,
+                        }}
+                      />
+                    ))}
+                </div>
+              );
+            })}
+          </motion.div>
         </motion.div>
       </motion.div>
+
+      {/* Bottom bar */}
+      <AnimatePresence>
+        {!lifted && (
+          <motion.div
+            key="hud"
+            initial={{ opacity: 0, y: 12 }}
+            animate={{ opacity: 1, y: 0, transition: { delay: 0.18, duration: 0.22 } }}
+            exit={{ opacity: 0, y: 8, transition: { duration: 0.12 } }}
+            onPointerDown={(ev) => ev.stopPropagation()}
+            className="absolute flex h-12 items-center gap-1 rounded-full bg-black px-2 text-white shadow-[0_10px_30px_rgba(0,0,0,0.22)]"
+            style={{
+              left: '50%',
+              x: '-50%',
+              bottom: 'max(20px, calc(env(safe-area-inset-bottom, 0px) + 14px))',
+            }}
+          >
+            <span className="px-3 text-[11px] font-bold uppercase tracking-[0.12em] whitespace-nowrap">
+              {item.categoryName}
+            </span>
+            <Divider />
+            <HudButton label="이전 페이지" onClick={() => goToPosition(position - 1)} disabled={position === 0}>
+              <ChevronLeft className="h-4 w-4" />
+            </HudButton>
+            <span className="min-w-[116px] text-center text-[11px] font-medium tabular-nums tracking-[0.08em] whitespace-nowrap">
+              <span className="text-white/55">{tag}</span>
+              <span className="mx-1.5 text-white/30">·</span>
+              {String(categoryPos + 1).padStart(2, '0')} / {String(inCategory.length).padStart(2, '0')}
+            </span>
+            <HudButton label="다음 페이지" onClick={() => goToPosition(position + 1)} disabled={position === last}>
+              <ChevronRight className="h-4 w-4" />
+            </HudButton>
+            {sortable && (
+              <>
+                <Divider />
+                <button
+                  type="button"
+                  aria-pressed={isSorted}
+                  aria-label="이 카테고리를 남성·여성 순으로 모아 보기"
+                  onClick={() => setSortedCategory(isSorted ? null : item.categoryIndex)}
+                  className={`flex h-9 items-center gap-1.5 rounded-full px-3 text-[11px] font-semibold tracking-[0.08em] whitespace-nowrap outline-none transition-colors ${
+                    isSorted ? 'bg-white text-black' : 'text-white/85 active:bg-white/15'
+                  }`}
+                >
+                  <ArrowDownUp className="h-3.5 w-3.5" />
+                  MEN / WOMEN
+                </button>
+              </>
+            )}
+            {qrCodes.length > 0 && (
+              <>
+                <Divider />
+                <button
+                  type="button"
+                  aria-label={`QR 코드 보기 (${qrCodes.length}개)`}
+                  onClick={() => onOpenQr(qrCodes[0], qrCodes)}
+                  className="flex h-9 items-center gap-1.5 rounded-full px-3 text-[11px] font-semibold tracking-[0.08em] outline-none active:bg-white/15"
+                >
+                  <QrCode className="h-3.5 w-3.5" />
+                  QR{qrCodes.length > 1 ? ` · ${qrCodes.length}` : ''}
+                </button>
+              </>
+            )}
+            <Divider />
+            <HudButton label="닫기" onClick={onClose}>
+              <X className="h-4 w-4" />
+            </HudButton>
+          </motion.div>
+        )}
+      </AnimatePresence>
+
     </motion.div>
   );
 };
+
+const Divider = () => <span className="h-4 w-px shrink-0 bg-white/20" />;
+
+const HudButton: React.FC<{ label: string; onClick: () => void; disabled?: boolean; children: React.ReactNode }> = ({
+  label,
+  onClick,
+  disabled,
+  children,
+}) => (
+  <button
+    type="button"
+    aria-label={label}
+    onClick={onClick}
+    disabled={disabled}
+    className="flex h-9 w-9 items-center justify-center rounded-full text-white/85 outline-none transition-colors active:bg-white/15 disabled:text-white/25"
+  >
+    {children}
+  </button>
+);
