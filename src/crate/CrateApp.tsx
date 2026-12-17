@@ -354,7 +354,9 @@ export const CrateApp: React.FC = () => {
   const active = CRATE_ITEMS[current];
 
   // Full-screen target: the whole spread, fitted inside the viewport
-  const fitW = Math.min(window.innerWidth, window.innerHeight * SPREAD_ASPECT);
+  // Full screen leaves a strip on each side where the neighbouring spreads peek in
+  const peek = Math.min(72, Math.max(20, window.innerWidth * 0.06));
+  const fitW = Math.min(window.innerWidth - peek * 2, window.innerHeight * SPREAD_ASPECT);
   const fitH = fitW / SPREAD_ASPECT;
   const fullRect: Rect = {
     left: (window.innerWidth - fitW) / 2,

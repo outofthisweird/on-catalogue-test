@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { AnimatePresence, animate, motion, useMotionValue, useTransform } from 'framer-motion';
+import { AnimatePresence, animate, motion, useIsPresent, useMotionValue, useTransform } from 'framer-motion';
 import { ArrowDownUp, Check, ChevronLeft, ChevronRight, ChevronUp, QrCode, X } from 'lucide-react';
 import type { CutoutPhoto, QrCodeItem } from '../data/testBuildFolders';
 import { SHEET_DESIGN_H, SHEET_DESIGN_W } from '../lib/sheetLayout';
@@ -76,14 +76,18 @@ export const CrateViewer: React.FC<CrateViewerProps> = ({
   const order = useMemo(() => crateOrder(grouped), [grouped]);
   const position = order.indexOf(index);
   const last = order.length - 1;
-  const pitch = fullRect.width + 48 * u;
+  const pitch = fullRect.width + PAGE_GAP;
 
   const x = useMotionValue(-position * pitch);
   // Vertical pull-to-close: the spread follows the finger and shrinks a little
   const y = useMotionValue(0);
   const pullScale = useTransform(y, (v) => 1 - Math.min(1, Math.abs(v) / fullRect.height) * 0.18);
-  // Neighbour pages only show while paging, so the open/close morph shows one card
+  // Neighbour pages peek in at the sides once the spread has opened; during the open and close
+  // morph only the one card shows
   const [paging, setPaging] = useState(false);
+  const [opened, setOpened] = useState(false);
+  const isPresent = useIsPresent();
+  const showNeighbours = (opened && isPresent) || paging;
   const positionRef = useRef(position);
   positionRef.current = position;
   const orderRef = useRef(order);
@@ -272,7 +276,12 @@ export const CrateViewer: React.FC<CrateViewerProps> = ({
     goToPosition(target, velocity);
   };
 
-  const visiblePositions = [position - 1, position, position + 1].filter((p) => p >= 0 && p <= last);
+  const visiblePositions = [position - 2, position - 1, position, position + 1, position + 2].filter(
+    (p) => p >= 0 && p <= last
+  );
+  const sideW = Math.max(0, fullRect.left);
+  // Phones: the bar drops its text labels so it fits the screen width
+  const compact = window.innerWidth < 600;
   const qrCodes = item.photo.qrCodes ?? [];
   const inCategory = order.filter((i) => CRATE_ITEMS[i].categoryIndex === item.categoryIndex);
   const categoryPos = inCategory.indexOf(index);
@@ -304,6 +313,7 @@ export const CrateViewer: React.FC<CrateViewerProps> = ({
         variants={{ closed: (rect: Rect) => ({ ...rect }) }}
         exit="closed"
         transition={{ type: 'spring', stiffness: 260, damping: 30, mass: 0.9 }}
+        onAnimationComplete={() => setOpened(true)}
       >
         <motion.div className="absolute inset-0" style={{ y, scale: pullScale }}>
           <motion.div className="absolute inset-0" style={{ x }}>
@@ -324,7 +334,7 @@ export const CrateViewer: React.FC<CrateViewerProps> = ({
                   style={{
                     left: p * pitch,
                     outline: '1px solid rgba(0,0,0,0.08)',
-                    visibility: (isCurrent && !lifted) || (!isCurrent && paging) ? 'visible' : 'hidden',
+                    visibility: (isCurrent && !lifted) || (!isCurrent && showNeighbours) ? 'visible' : 'hidden',
                   }}
                 >
                   <BitmapCanvas src={photo.src} width={fullRect.width} height={fullRect.height} />
@@ -349,6 +359,27 @@ export const CrateViewer: React.FC<CrateViewerProps> = ({
           </motion.div>
         </motion.div>
       </motion.div>
+
+      {/* Soft focus over the side strips: the neighbours peeking in blur gradually toward the edge */}
+      {sideW > 0 &&
+        (['left', 'right'] as const).map((side) => (
+          <motion.div
+            key={side}
+            aria-hidden
+            className="pointer-events-none absolute top-0 bottom-0"
+            initial={{ opacity: 0 }}
+            animate={{ opacity: showNeighbours ? 1 : 0 }}
+            transition={{ duration: 0.2 }}
+            style={{
+              [side]: 0,
+              width: sideW,
+              backdropFilter: 'blur(7px)',
+              WebkitBackdropFilter: 'blur(7px)',
+              maskImage: `linear-gradient(to ${side}, transparent, black 70%)`,
+              WebkitMaskImage: `linear-gradient(to ${side}, transparent, black 70%)`,
+            }}
+          />
+        ))}
 
       {/* Bottom bar */}
       <AnimatePresence>
@@ -425,9 +456,15 @@ export const CrateViewer: React.FC<CrateViewerProps> = ({
             <HudButton label="이전 페이지" onClick={() => goToPosition(position - 1)} disabled={position === 0}>
               <ChevronLeft className="h-4 w-4" />
             </HudButton>
-            <span className="min-w-[116px] text-center text-[11px] font-medium tabular-nums tracking-[0.08em] whitespace-nowrap">
-              <span className="text-white/55">{tag}</span>
-              <span className="mx-1.5 text-white/30">·</span>
+            <span
+              className={`${compact ? 'min-w-[52px]' : 'min-w-[116px]'} text-center text-[11px] font-medium tabular-nums tracking-[0.08em] whitespace-nowrap`}
+            >
+              {!compact && (
+                <>
+                  <span className="text-white/55">{tag}</span>
+                  <span className="mx-1.5 text-white/30">·</span>
+                </>
+              )}
               {String(categoryPos + 1).padStart(2, '0')} / {String(inCategory.length).padStart(2, '0')}
             </span>
             <HudButton label="다음 페이지" onClick={() => goToPosition(position + 1)} disabled={position === last}>
@@ -444,7 +481,7 @@ export const CrateViewer: React.FC<CrateViewerProps> = ({
               }`}
             >
               <ArrowDownUp className="h-3.5 w-3.5" />
-              MEN / WOMEN
+              {compact ? 'M/W' : 'MEN / WOMEN'}
             </button>
             {qrCodes.length > 0 && (
               <>
@@ -456,7 +493,7 @@ export const CrateViewer: React.FC<CrateViewerProps> = ({
                   className="flex h-9 items-center gap-1.5 rounded-full px-3 text-[11px] font-semibold tracking-[0.08em] outline-none active:bg-white/15"
                 >
                   <QrCode className="h-3.5 w-3.5" />
-                  QR{qrCodes.length > 1 ? ` · ${qrCodes.length}` : ''}
+                  {compact ? '' : `QR${qrCodes.length > 1 ? ` · ${qrCodes.length}` : ''}`}
                 </button>
               </>
             )}
@@ -471,6 +508,9 @@ export const CrateViewer: React.FC<CrateViewerProps> = ({
     </motion.div>
   );
 };
+
+/** Space between spreads in full screen (CSS px) */
+const PAGE_GAP = 14;
 
 const Divider = () => <span className="h-4 w-px shrink-0 bg-white/20" />;
 
