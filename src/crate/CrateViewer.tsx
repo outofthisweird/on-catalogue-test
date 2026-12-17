@@ -1,48 +1,12 @@
-import React, {
-  useCallback,
-  useEffect,
-  useLayoutEffect,
-  useMemo,
-  useRef,
-  useState,
-} from "react";
-import {
-  AnimatePresence,
-  animate,
-  motion,
-  useIsPresent,
-  useMotionValue,
-  useTransform,
-  type MotionValue,
-} from "framer-motion";
-import {
-  ArrowDownUp,
-  Check,
-  ChevronLeft,
-  ChevronRight,
-  ChevronUp,
-  QrCode,
-  X,
-} from "lucide-react";
-import type { CutoutPhoto, QrCodeItem } from "../data/testBuildFolders";
-import { SHEET_DESIGN_H, SHEET_DESIGN_W } from "../lib/sheetLayout";
-import {
-  devicePixels,
-  holdPrefetch,
-  setPrefetchWindow,
-} from "../lib/bitmapStore";
-import { BitmapCanvas } from "../components/BitmapCanvas";
-import type { RectBox } from "../components/CutoutLightbox";
-import {
-  CRATE_ITEMS,
-  BLUR_EDGE,
-  BLUR_PADS,
-  BLUR_WIDTH,
-  CRATE_CATEGORIES,
-  GENDER_LABEL,
-  blurSrc,
-  crateOrder,
-} from "./crateItems";
+import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { AnimatePresence, animate, motion, useIsPresent, useMotionValue, useTransform } from 'framer-motion';
+import { ArrowDownUp, Check, ChevronLeft, ChevronRight, ChevronUp, QrCode, X } from 'lucide-react';
+import type { CutoutPhoto, QrCodeItem } from '../data/testBuildFolders';
+import { SHEET_DESIGN_H, SHEET_DESIGN_W } from '../lib/sheetLayout';
+import { devicePixels, holdPrefetch, setPrefetchWindow } from '../lib/bitmapStore';
+import { BitmapCanvas } from '../components/BitmapCanvas';
+import type { RectBox } from '../components/CutoutLightbox';
+import { CRATE_ITEMS, CRATE_CATEGORIES, GENDER_LABEL, crateOrder } from './crateItems';
 
 export type Rect = RectBox;
 
@@ -70,7 +34,7 @@ interface CrateViewerProps {
 
 const TAP_SLOP = 8;
 const PAGE_SPRING = {
-  type: "spring" as const,
+  type: 'spring' as const,
   stiffness: 320,
   damping: 36,
   mass: 0.9,
@@ -117,10 +81,7 @@ export const CrateViewer: React.FC<CrateViewerProps> = ({
   const x = useMotionValue(-position * pitch);
   // Vertical pull-to-close: the spread follows the finger and shrinks a little
   const y = useMotionValue(0);
-  const pullScale = useTransform(
-    y,
-    (v) => 1 - Math.min(1, Math.abs(v) / fullRect.height) * 0.18,
-  );
+  const pullScale = useTransform(y, (v) => 1 - Math.min(1, Math.abs(v) / fullRect.height) * 0.18);
   // Neighbour pages peek in at the sides once the spread has opened; during the open and close
   // morph only the one card shows
   const [paging, setPaging] = useState(false);
@@ -158,14 +119,10 @@ export const CrateViewer: React.FC<CrateViewerProps> = ({
 
   const goToPosition = useCallback(
     (target: number, velocity = 0) => {
-      const clamped = Math.min(
-        orderRef.current.length - 1,
-        Math.max(0, target),
-      );
+      const clamped = Math.min(orderRef.current.length - 1, Math.max(0, target));
       holdPrefetch(MOTION_HOLD_MS);
       setPaging(true);
-      if (clamped !== positionRef.current)
-        onIndexChange(orderRef.current[clamped]);
+      if (clamped !== positionRef.current) onIndexChange(orderRef.current[clamped]);
       animate(x, -clamped * pitch, { ...PAGE_SPRING, velocity }).then(() => {
         if (positionRef.current === clamped) setPaging(false);
       });
@@ -177,9 +134,7 @@ export const CrateViewer: React.FC<CrateViewerProps> = ({
   const jumpToCategory = useCallback(
     (categoryIndex: number) => {
       setMenuOpen(false);
-      const target = orderRef.current.findIndex(
-        (i) => CRATE_ITEMS[i].categoryIndex === categoryIndex,
-      );
+      const target = orderRef.current.findIndex((i) => CRATE_ITEMS[i].categoryIndex === categoryIndex);
       if (target < 0 || target === positionRef.current) return;
       x.stop();
       x.set(-target * pitch);
@@ -197,23 +152,20 @@ export const CrateViewer: React.FC<CrateViewerProps> = ({
     const onKey = (ev: KeyboardEvent) => {
       if (blockedRef.current) return;
       if (menuOpenRef.current) {
-        if (ev.key === "Escape") {
+        if (ev.key === 'Escape') {
           setMenuOpen(false);
           ev.preventDefault();
         }
         return;
       }
-      if (ev.key === "ArrowRight" || ev.key === "ArrowDown")
-        goToPosition(positionRef.current + 1);
-      else if (ev.key === "ArrowLeft" || ev.key === "ArrowUp")
-        goToPosition(positionRef.current - 1);
-      else if (ev.key === "Escape" || ev.key === "Enter" || ev.key === " ")
-        onClose();
+      if (ev.key === 'ArrowRight' || ev.key === 'ArrowDown') goToPosition(positionRef.current + 1);
+      else if (ev.key === 'ArrowLeft' || ev.key === 'ArrowUp') goToPosition(positionRef.current - 1);
+      else if (ev.key === 'Escape' || ev.key === 'Enter' || ev.key === ' ') onClose();
       else return;
       ev.preventDefault();
     };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
   }, [goToPosition, onClose]);
 
   const cutoutRect = (cutoutId: string): Rect | null => {
@@ -252,9 +204,7 @@ export const CrateViewer: React.FC<CrateViewerProps> = ({
     }
     ev.currentTarget.setPointerCapture(ev.pointerId);
     x.stop();
-    const cutoutEl = (ev.target as HTMLElement).closest<HTMLElement>(
-      "[data-cutout]",
-    );
+    const cutoutEl = (ev.target as HTMLElement).closest<HTMLElement>('[data-cutout]');
     drag.current = {
       id: ev.pointerId,
       x: ev.clientX,
@@ -283,8 +233,7 @@ export const CrateViewer: React.FC<CrateViewerProps> = ({
     }
     const now = performance.now();
     d.samples.push({ t: now, x: ev.clientX });
-    while (d.samples.length > 2 && d.samples[0].t < now - 100)
-      d.samples.shift();
+    while (d.samples.length > 2 && d.samples[0].t < now - 100) d.samples.shift();
     const pos = positionRef.current;
     const atEdge = (pos === 0 && dx > 0) || (pos === last && dx < 0);
     x.set(-pos * pitch + (atEdge ? dx * 0.3 : dx));
@@ -299,10 +248,8 @@ export const CrateViewer: React.FC<CrateViewerProps> = ({
     const dy = ev.clientY - d.y;
 
     if (d.horizontal === null) {
-      if (ev.type !== "pointerup" || Math.hypot(dx, dy) >= TAP_SLOP) return;
-      const cutout = d.cutoutId
-        ? item.photo.cutouts?.find((c) => c.id === d.cutoutId)
-        : undefined;
+      if (ev.type !== 'pointerup' || Math.hypot(dx, dy) >= TAP_SLOP) return;
+      const cutout = d.cutoutId ? item.photo.cutouts?.find((c) => c.id === d.cutoutId) : undefined;
       const rect = cutout ? cutoutRect(cutout.id) : null;
       if (cutout && rect) onCutoutTap(cutout, rect);
       else onClose();
@@ -312,8 +259,7 @@ export const CrateViewer: React.FC<CrateViewerProps> = ({
     if (!d.horizontal) {
       // Swipe up or down: back to browsing the stack
       const span = (performance.now() - d.t) / 1000;
-      const flick =
-        span > 0 && Math.abs(dy) > 40 * u && Math.abs(dy) / span > 600;
+      const flick = span > 0 && Math.abs(dy) > 40 * u && Math.abs(dy) / span > 600;
       animate(y, 0, PAGE_SPRING);
       if (Math.abs(dy) > fullRect.height * 0.12 || flick) onClose();
       return;
@@ -330,28 +276,22 @@ export const CrateViewer: React.FC<CrateViewerProps> = ({
     goToPosition(target, velocity);
   };
 
-  const visiblePositions = [
-    position - 2,
-    position - 1,
-    position,
-    position + 1,
-    position + 2,
-  ].filter((p) => p >= 0 && p <= last);
+  const visiblePositions = [position - 2, position - 1, position, position + 1, position + 2].filter(
+    (p) => p >= 0 && p <= last,
+  );
   // Phones: the bar drops its text labels so it fits the screen width
   const compact = window.innerWidth < 600;
   const qrCodes = item.photo.qrCodes ?? [];
-  const inCategory = order.filter(
-    (i) => CRATE_ITEMS[i].categoryIndex === item.categoryIndex,
-  );
+  const inCategory = order.filter((i) => CRATE_ITEMS[i].categoryIndex === item.categoryIndex);
   const categoryPos = inCategory.indexOf(index);
-  const tag = item.gender ? GENDER_LABEL[item.gender] : "COVER";
+  const tag = item.gender ? GENDER_LABEL[item.gender] : 'COVER';
 
   return (
     <motion.div
       // clip, not hidden: an overflow-hidden box can still be scrolled by focus and arrow keys,
       // which would slide the whole full-screen layer off its place
       className="absolute inset-0 overflow-clip"
-      style={{ zIndex: 5000, touchAction: "none" }}
+      style={{ zIndex: 5000, touchAction: 'none' }}
       onPointerDown={onPointerDown}
       onPointerMove={onPointerMove}
       onPointerUp={onPointerUp}
@@ -371,13 +311,10 @@ export const CrateViewer: React.FC<CrateViewerProps> = ({
         animate={{ ...fullRect }}
         variants={{ closed: (rect: Rect) => ({ ...rect }) }}
         exit="closed"
-        transition={{ type: "spring", stiffness: 260, damping: 30, mass: 0.9 }}
+        transition={{ type: 'spring', stiffness: 260, damping: 30, mass: 0.9 }}
         onAnimationComplete={() => setOpened(true)}
       >
-        <motion.div
-          className="absolute inset-0"
-          style={{ y, scale: pullScale }}
-        >
+        <motion.div className="absolute inset-0" style={{ y, scale: pullScale }}>
           <motion.div className="absolute inset-0" style={{ x }}>
             {visiblePositions.map((p) => {
               const photo = CRATE_ITEMS[order[p]].photo;
@@ -386,21 +323,26 @@ export const CrateViewer: React.FC<CrateViewerProps> = ({
                 <ViewerPage
                   key={photo.id}
                   p={p}
-                  x={x}
                   pitch={pitch}
                   rect={fullRect}
                   photo={photo}
                   isCurrent={isCurrent}
                   pageRef={isCurrent ? pageRef : null}
-                  visible={
-                    (isCurrent && !lifted) || (!isCurrent && showNeighbours)
-                  }
+                  visible={(isCurrent && !lifted) || (!isCurrent && showNeighbours)}
                 />
               );
             })}
           </motion.div>
         </motion.div>
       </motion.div>
+
+      {/* Background blur over the side strips where the neighbours peek in */}
+      {fullRect.left > 0 && (
+        <>
+          <ProgressiveBlur side="left" width={fullRect.left} visible={showNeighbours} />
+          <ProgressiveBlur side="right" width={fullRect.left} visible={showNeighbours} />
+        </>
+      )}
 
       {/* Bottom bar */}
       <AnimatePresence>
@@ -417,10 +359,9 @@ export const CrateViewer: React.FC<CrateViewerProps> = ({
             onPointerDown={(ev) => ev.stopPropagation()}
             className="absolute flex h-12 items-center gap-1 rounded-full bg-black px-2 text-white shadow-[0_10px_30px_rgba(0,0,0,0.22)]"
             style={{
-              left: "50%",
-              x: "-50%",
-              bottom:
-                "max(20px, calc(env(safe-area-inset-bottom, 0px) + 14px))",
+              left: '50%',
+              x: '-50%',
+              bottom: 'max(20px, calc(env(safe-area-inset-bottom, 0px) + 14px))',
             }}
           >
             <AnimatePresence>
@@ -433,7 +374,7 @@ export const CrateViewer: React.FC<CrateViewerProps> = ({
                   animate={{ opacity: 1, y: 0, scale: 1 }}
                   exit={{ opacity: 0, y: 6, scale: 0.96 }}
                   transition={{ duration: 0.18, ease: [0.22, 1, 0.36, 1] }}
-                  style={{ transformOrigin: "bottom left" }}
+                  style={{ transformOrigin: 'bottom left' }}
                   className="absolute bottom-[calc(100%+10px)] left-0 flex min-w-[184px] flex-col gap-0.5 rounded-2xl bg-black p-1.5 text-white shadow-[0_14px_40px_rgba(0,0,0,0.28)]"
                 >
                   {CRATE_CATEGORIES.map((category, categoryIndex) => {
@@ -446,9 +387,7 @@ export const CrateViewer: React.FC<CrateViewerProps> = ({
                         aria-selected={selected}
                         onClick={() => jumpToCategory(categoryIndex)}
                         className={`flex h-9 w-full items-center justify-between gap-3 rounded-xl px-3 text-left outline-none transition-colors ${
-                          selected
-                            ? "bg-white text-black"
-                            : "text-white/75 active:bg-white/15"
+                          selected ? 'bg-white text-black' : 'text-white/75 active:bg-white/15'
                         }`}
                       >
                         <span className="text-[11px] font-semibold uppercase tracking-[0.12em] whitespace-nowrap">
@@ -468,7 +407,7 @@ export const CrateViewer: React.FC<CrateViewerProps> = ({
               aria-label={`카테고리 선택 (현재: ${item.categoryName})`}
               onClick={() => setMenuOpen((open) => !open)}
               className={`flex h-9 items-center gap-1.5 rounded-full pr-2.5 pl-3 outline-none transition-colors ${
-                menuOpen ? "bg-white/15" : "active:bg-white/15"
+                menuOpen ? 'bg-white/15' : 'active:bg-white/15'
               }`}
             >
               <span className="text-[11px] font-bold uppercase tracking-[0.12em] whitespace-nowrap">
@@ -476,7 +415,7 @@ export const CrateViewer: React.FC<CrateViewerProps> = ({
               </span>
               <ChevronUp
                 className={`h-3.5 w-3.5 shrink-0 text-white/60 transition-transform duration-200 ${
-                  menuOpen ? "rotate-180 text-white/90" : ""
+                  menuOpen ? 'rotate-180 text-white/90' : ''
                 }`}
               />
             </button>
@@ -489,7 +428,7 @@ export const CrateViewer: React.FC<CrateViewerProps> = ({
               <ChevronLeft className="h-4 w-4" />
             </HudButton>
             <span
-              className={`${compact ? "min-w-[52px]" : "min-w-[116px]"} text-center text-[11px] font-medium tabular-nums tracking-[0.08em] whitespace-nowrap`}
+              className={`${compact ? 'min-w-[52px]' : 'min-w-[116px]'} text-center text-[11px] font-medium tabular-nums tracking-[0.08em] whitespace-nowrap`}
             >
               {!compact && (
                 <>
@@ -497,8 +436,7 @@ export const CrateViewer: React.FC<CrateViewerProps> = ({
                   <span className="mx-1.5 text-white/30">·</span>
                 </>
               )}
-              {String(categoryPos + 1).padStart(2, "0")} /{" "}
-              {String(inCategory.length).padStart(2, "0")}
+              {String(categoryPos + 1).padStart(2, '0')} / {String(inCategory.length).padStart(2, '0')}
             </span>
             <HudButton
               label="다음 페이지"
@@ -514,13 +452,11 @@ export const CrateViewer: React.FC<CrateViewerProps> = ({
               aria-label="카테고리마다 남성·여성 순으로 모아 보기"
               onClick={() => onGroupedChange(!grouped)}
               className={`flex h-9 items-center gap-1.5 rounded-full px-3 text-[11px] font-semibold tracking-[0.08em] whitespace-nowrap outline-none transition-colors ${
-                grouped
-                  ? "bg-white text-black"
-                  : "text-white/85 active:bg-white/15"
+                grouped ? 'bg-white text-black' : 'text-white/85 active:bg-white/15'
               }`}
             >
               <ArrowDownUp className="h-3.5 w-3.5" />
-              {compact ? "M/W" : "MEN / WOMEN"}
+              {compact ? 'M/W' : 'MEN / WOMEN'}
             </button>
             {qrCodes.length > 0 && (
               <>
@@ -532,9 +468,7 @@ export const CrateViewer: React.FC<CrateViewerProps> = ({
                   className="flex h-9 items-center gap-1.5 rounded-full px-3 text-[11px] font-semibold tracking-[0.08em] outline-none active:bg-white/15"
                 >
                   <QrCode className="h-3.5 w-3.5" />
-                  {compact
-                    ? ""
-                    : `QR${qrCodes.length > 1 ? ` · ${qrCodes.length}` : ""}`}
+                  {compact ? '' : `QR${qrCodes.length > 1 ? ` · ${qrCodes.length}` : ''}`}
                 </button>
               </>
             )}
@@ -549,37 +483,61 @@ export const CrateViewer: React.FC<CrateViewerProps> = ({
   );
 };
 
-/** Blur level (1..3) the neighbouring spreads are shown at, like a lens focused on the middle one */
-const NEIGHBOUR_BLUR_LEVEL = 3;
-/** Blurred copies hold no fine detail, so they are drawn at half size and scaled up */
-const BLUR_RASTER = 0.5;
-
 /**
- * One spread on the full-screen track. Away from the middle it fades into its pre-blurred
- * Gaussian copy (edges and all), so the neighbours read as out of focus rather than fogged over;
- * sliding into the middle brings it back into focus.
+ * Background blur on one side strip, ramping up linearly from the spread's edge to the screen's:
+ * stacked backdrop blurs of doubling radius, each masked to an overlapping band, so the focus falls
+ * off smoothly instead of a single blur fading in over sharp pixels (which only looks hazy).
  */
+const ProgressiveBlur: React.FC<{ side: 'left' | 'right'; width: number; visible: boolean }> = ({
+  side,
+  width,
+  visible,
+}) => {
+  const radii = [1, 2, 4, 8, 16, 24];
+  const step = 100 / (radii.length + 1);
+  return (
+    <motion.div
+      aria-hidden
+      className="pointer-events-none absolute top-0 bottom-0"
+      style={{ [side]: 0, width }}
+      initial={{ opacity: 0 }}
+      animate={{ opacity: visible ? 1 : 0 }}
+      transition={{ duration: 0.2 }}
+    >
+      {radii.map((r, i) => {
+        // Bands run from the spread's edge (0%) out to the screen's edge (100%)
+        const dir = side === 'left' ? 'to left' : 'to right';
+        const a = i * step;
+        const mask = `linear-gradient(${dir}, transparent ${a}%, black ${a + step}%, black ${a + step * 2}%, transparent ${a + step * 3}%)`;
+        const last = i === radii.length - 1;
+        const lastMask = `linear-gradient(${dir}, transparent ${a}%, black ${a + step}%)`;
+        return (
+          <div
+            key={r}
+            className="absolute inset-0"
+            style={{
+              backdropFilter: `blur(${r}px)`,
+              WebkitBackdropFilter: `blur(${r}px)`,
+              maskImage: last ? lastMask : mask,
+              WebkitMaskImage: last ? lastMask : mask,
+            }}
+          />
+        );
+      })}
+    </motion.div>
+  );
+};
+
+/** One spread on the full-screen track */
 const ViewerPage: React.FC<{
   p: number;
-  x: MotionValue<number>;
   pitch: number;
   rect: Rect;
-  photo: (typeof CRATE_ITEMS)[number]["photo"];
+  photo: (typeof CRATE_ITEMS)[number]['photo'];
   isCurrent: boolean;
   pageRef: React.MutableRefObject<HTMLDivElement | null> | null;
   visible: boolean;
-}> = ({ p, x, pitch, rect, photo, isCurrent, pageRef, visible }) => {
-  // 0 in the middle, 1 a whole page away
-  const away = useTransform(x, (v) =>
-    Math.min(1, Math.abs(v + p * pitch) / pitch),
-  );
-  const blurOpacity = useTransform(away, (a) => Math.min(1, a * 1.6));
-  // The sharp page stays fully on under the fading blur, so the page never turns see-through
-  const sharpOpacity = useTransform(blurOpacity, (o) => (o < 0.999 ? 1 : 0));
-  const k = NEIGHBOUR_BLUR_LEVEL - 1;
-  const off = ((BLUR_PADS[k] + BLUR_EDGE) / BLUR_WIDTH) * rect.width;
-  const w = rect.width + off * 2;
-  const h = rect.height + off * 2;
+}> = ({ p, pitch, rect, photo, isCurrent, pageRef, visible }) => {
   return (
     <div
       ref={
@@ -590,42 +548,21 @@ const ViewerPage: React.FC<{
           : undefined
       }
       className="absolute top-0 h-full w-full"
-      style={{ left: p * pitch, visibility: visible ? "visible" : "hidden" }}
+      style={{ left: p * pitch, visibility: visible ? 'visible' : 'hidden' }}
     >
-      {/* Sharp page, with the blurred copy fading in over it */}
-      <motion.div
+      <div
         className="absolute inset-0 overflow-hidden bg-white"
-        style={{ opacity: sharpOpacity, outline: "1px solid rgba(0,0,0,0.08)" }}
+        style={{ outline: '1px solid rgba(0,0,0,0.08)' }}
       >
         <BitmapCanvas src={photo.src} width={rect.width} height={rect.height} />
-      </motion.div>
-      <motion.div
-        aria-hidden
-        className="pointer-events-none absolute"
-        style={{
-          left: -off,
-          top: -off,
-          width: w * BLUR_RASTER,
-          height: h * BLUR_RASTER,
-          scale: 1 / BLUR_RASTER,
-          transformOrigin: "0 0",
-          opacity: blurOpacity,
-        }}
-      >
-        <BitmapCanvas
-          src={blurSrc(photo.src, NEIGHBOUR_BLUR_LEVEL)}
-          width={w * BLUR_RASTER}
-          height={h * BLUR_RASTER}
-        />
-      </motion.div>
+      </div>
+
       {isCurrent &&
         photo.cutouts?.map((cutout) => (
           <div
             key={cutout.id}
             data-cutout={cutout.id}
-            aria-label={
-              cutout.label ? `확대 보기: ${cutout.label}` : "사진 확대 보기"
-            }
+            aria-label={cutout.label ? `확대 보기: ${cutout.label}` : '사진 확대 보기'}
             className="absolute cursor-zoom-in"
             style={{
               left: `${(cutout.x / SHEET_DESIGN_W) * 100}%`,
