@@ -95,6 +95,19 @@ export const DEFAULT_PARAMS: CrateParams = {
   visibleRange: 7,
 };
 
+/**
+ * How cards below the aim are shown (compared side by side on the iPad):
+ * - flip: they lean forward and still show their front (the first prototype)
+ * - paper: they turn over the edge and show their back, the print showing through like thin paper
+ * - front: no card ever turns over; every card leans back and faces the viewer
+ */
+export type CrateStyle = 'flip' | 'paper' | 'front';
+export const CRATE_STYLES: { id: CrateStyle; label: string }[] = [
+  { id: 'flip', label: 'A 현행' },
+  { id: 'paper', label: 'B 종이 비침' },
+  { id: 'front', label: 'C 앞면만' },
+];
+
 export interface CardPose {
   transform: string;
   zIndex: number;
@@ -102,6 +115,8 @@ export interface CardPose {
   /** 0..1, how much this card is "the one in the centre" */
   focus: number;
   visible: boolean;
+  /** The card has turned over and shows its back */
+  backside: boolean;
 }
 
 const smoothstep = (t: number) => {
@@ -109,33 +124,47 @@ const smoothstep = (t: number) => {
   return x * x * (3 - 2 * x);
 };
 
-export function poseCard(d: number, settle: number, p: CrateParams, u: number): CardPose {
+export function poseCard(d: number, settle: number, p: CrateParams, u: number, style: CrateStyle = 'flip'): CardPose {
   const ad = Math.abs(d);
   if (ad > p.visibleRange + 0.5) {
-    return { transform: '', zIndex: 0, opacity: 0, visible: false, focus: 0 };
+    return { transform: '', zIndex: 0, opacity: 0, visible: false, focus: 0, backside: false };
   }
 
   // 1 at the centre, 0 one card away
   const focus = smoothstep(1 - ad);
   const settledFocus = focus * settle;
 
-  // Resting: the sharp curve stands the centre card upright and leans its neighbours away.
-  const restAngle = p.tiltMax * Math.tanh(p.tiltSharpness * d) + p.centerTilt * focus;
-  // Moving: cards keep leaning so the finger skims across their tops instead of flipping each one.
-  // The card at the aim leans back at a readable angle (seen obliquely from in front, like looking
-  // into an LP crate); just below the aim a card lies almost edge-on and hands over to the
-  // forward-leaning side there, so the swap is invisible.
   const range = Math.max(0.1, p.skimRange);
   const cross = Math.max(0.05, p.skimCross);
+  let restAngle: number;
   let skimAngle: number;
-  if (d <= cross) {
-    const lean =
-      d >= 0
-        ? p.skimCenter + (p.skimEdge - p.skimCenter) * smoothstep(d / cross)
-        : p.skimCenter + (p.skimTilt - p.skimCenter) * smoothstep(-d / range);
-    skimAngle = -lean;
+
+  if (style === 'front') {
+    // Every card leans back the same way, so only fronts are ever seen; the aim card stands up
+    restAngle = -p.tiltMax * Math.tanh(p.tiltSharpness * ad) + p.centerTilt * focus;
+    skimAngle = -(p.skimCenter + (p.skimTilt - p.skimCenter) * smoothstep(ad / range));
   } else {
-    skimAngle = p.skimEdge + (p.skimTilt - p.skimEdge) * smoothstep((d - cross) / range);
+    // Resting: the sharp curve stands the centre card upright and leans its neighbours away.
+    restAngle = p.tiltMax * Math.tanh(p.tiltSharpness * d) + p.centerTilt * focus;
+    // Moving: cards keep leaning so the finger skims across their tops instead of flipping each one.
+    // The card at the aim leans back at a readable angle (seen obliquely from in front, like looking
+    // into an LP crate); just below the aim a card lies almost edge-on and hands over to the
+    // forward-leaning side there, so the swap is invisible.
+    if (d <= cross) {
+      const lean =
+        d >= 0
+          ? p.skimCenter + (p.skimEdge - p.skimCenter) * smoothstep(d / cross)
+          : p.skimCenter + (p.skimTilt - p.skimCenter) * smoothstep(-d / range);
+      skimAngle = -lean;
+    } else {
+      skimAngle = p.skimEdge + (p.skimTilt - p.skimEdge) * smoothstep((d - cross) / range);
+    }
+    if (style === 'paper' && d > cross) {
+      // Same plane, turned over: keeps rotating forward past edge-on instead of swapping sides,
+      // so a passing card really flips and then shows its back
+      skimAngle -= 180;
+      if (restAngle > 0) restAngle -= 180;
+    }
   }
   const angle = skimAngle + (restAngle - skimAngle) * settle;
   const y =
@@ -157,5 +186,6 @@ export function poseCard(d: number, settle: number, p: CrateParams, u: number): 
     opacity: Math.min(1, Math.max(0, (p.visibleRange + 0.5 - ad) / 1.5)),
     focus,
     visible: true,
+    backside: angle < -90 || angle > 90,
   };
 }

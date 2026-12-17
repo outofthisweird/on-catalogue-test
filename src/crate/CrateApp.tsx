@@ -2,7 +2,16 @@ import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from
 import { AnimatePresence } from 'framer-motion';
 import { CRATE_CATEGORIES, CRATE_ITEMS, formatPage } from './crateItems';
 import { CrateEngine } from './crateEngine';
-import { DEFAULT_PARAMS, DESIGN_H, DESIGN_W, SPREAD_ASPECT, poseCard, type CrateParams } from './crateLayout';
+import {
+  CRATE_STYLES,
+  DEFAULT_PARAMS,
+  DESIGN_H,
+  DESIGN_W,
+  SPREAD_ASPECT,
+  poseCard,
+  type CrateParams,
+  type CrateStyle,
+} from './crateLayout';
 import { TunePanel } from './TunePanel';
 import { CrateViewer, type Rect } from './CrateViewer';
 import { BitmapCanvas } from '../components/BitmapCanvas';
@@ -25,7 +34,16 @@ const readUnit = () => Math.min(window.innerWidth / DESIGN_W, window.innerHeight
  * flipping through the stack feels before real spreads go in.
  */
 export const CrateApp: React.FC = () => {
-  const showTune = new URLSearchParams(window.location.search).get('tune') === '1';
+  const query = new URLSearchParams(window.location.search);
+  const showTune = query.get('tune') === '1';
+  // Stack style under comparison (A/B/C switch, bottom left); ?style=paper|front opens on one
+  const [style, setStyle] = useState<CrateStyle>(() => {
+    const fromUrl = query.get('style');
+    return CRATE_STYLES.some((s) => s.id === fromUrl) ? (fromUrl as CrateStyle) : 'flip';
+  });
+  const styleRef = useRef(style);
+  styleRef.current = style;
+  const veilRefs = useRef<(HTMLDivElement | null)[]>([]);
   const paramsRef = useRef<CrateParams>({ ...DEFAULT_PARAMS });
   const [params, setParams] = useState<CrateParams>(paramsRef.current);
   const [unit, setUnit] = useState(readUnit);
@@ -35,6 +53,8 @@ export const CrateApp: React.FC = () => {
   const [cutoutSession, setCutoutSession] = useState<CutoutLightboxSession | null>(null);
   const [qrSession, setQrSession] = useState<{ qr: QrCodeItem; siblings: QrCodeItem[] } | null>(null);
   const [previewSession, setPreviewSession] = useState<PreviewSession | null>(null);
+  // Men/women grouping in full screen: a plain on/off that stays as set until switched again
+  const [grouped, setGrouped] = useState(false);
   const engineRef = useRef<CrateEngine | null>(null);
   const [current, setCurrent] = useState(0);
   const currentRef = useRef(0);
@@ -58,7 +78,7 @@ export const CrateApp: React.FC = () => {
     for (let i = 0; i < CRATE_ITEMS.length; i += 1) {
       const el = cardRefs.current[i];
       if (!el) continue;
-      const pose = poseCard(i - pos, settle, p, u);
+      const pose = poseCard(i - pos, settle, p, u, styleRef.current);
       if (!pose.visible) {
         if (el.style.visibility !== 'hidden') el.style.visibility = 'hidden';
         continue;
@@ -68,6 +88,9 @@ export const CrateApp: React.FC = () => {
       el.style.transform = pose.transform;
       el.style.zIndex = String(pose.zIndex);
       el.style.opacity = String(pose.opacity);
+      // Back of the paper: the print shows through, mirrored and washed out
+      const veil = veilRefs.current[i];
+      if (veil) veil.style.opacity = pose.backside ? '1' : '0';
     }
     // Decoding while the stack moves makes WebKit stutter: keep background decodes for quiet moments
     if (engineRef.current?.isMoving) holdPrefetch(250);
@@ -120,6 +143,12 @@ export const CrateApp: React.FC = () => {
     const r = el.getBoundingClientRect();
     return { left: r.left, top: r.top, width: r.width, height: r.height };
   };
+
+  // Switching style re-poses the stack where it stands
+  useEffect(() => {
+    const e = engineRef.current;
+    if (e) applyFrame(e.pos, e.settle);
+  }, [style, applyFrame]);
 
   const openCard = useCallback((index: number) => {
     const rect = cardRect(index);
@@ -323,8 +352,8 @@ export const CrateApp: React.FC = () => {
               height: cardH,
               visibility: 'hidden',
               transformOrigin: '50% 50%',
-              backfaceVisibility: 'hidden',
-              WebkitBackfaceVisibility: 'hidden',
+              backfaceVisibility: style === 'paper' ? 'visible' : 'hidden',
+              WebkitBackfaceVisibility: style === 'paper' ? 'visible' : 'hidden',
               background: '#fff',
               outline: '1px solid rgba(0,0,0,0.14)',
             }}
@@ -333,6 +362,13 @@ export const CrateApp: React.FC = () => {
               src={item.photo.src}
               width={cardW * CARD_RASTER_BOOST}
               height={cardH * CARD_RASTER_BOOST}
+            />
+            <div
+              ref={(el) => {
+                veilRefs.current[i] = el;
+              }}
+              className="pointer-events-none absolute inset-0"
+              style={{ background: 'rgba(250,250,248,0.8)', opacity: 0 }}
             />
           </div>
         ))}
@@ -398,6 +434,8 @@ export const CrateApp: React.FC = () => {
             blocked={!!(cutoutSession || qrSession || previewSession)}
             lifted={!!previewSession}
             pageRef={pageRef}
+            grouped={grouped}
+            onGroupedChange={setGrouped}
             onIndexChange={onViewerIndexChange}
             onCutoutTap={(cutout, originRect) =>
               setCutoutSession({ photoId: CRATE_ITEMS[openIndex].photo.id, cutout, originRect })
@@ -407,6 +445,26 @@ export const CrateApp: React.FC = () => {
           />
         )}
       </AnimatePresence>
+
+      {/* Style comparison switch */}
+      <div
+        className="absolute flex gap-1 rounded-full border border-black/10 bg-white/90 p-1 text-[11px] font-medium"
+        style={{ left: 18 * u, bottom: 18 * u, zIndex: 3000 }}
+        onPointerDown={(ev) => ev.stopPropagation()}
+      >
+        {CRATE_STYLES.map((s) => (
+          <button
+            key={s.id}
+            type="button"
+            onClick={() => setStyle(s.id)}
+            className={`rounded-full px-3 py-1.5 outline-none transition-colors ${
+              style === s.id ? 'bg-black text-white' : 'text-black/60 active:bg-black/10'
+            }`}
+          >
+            {s.label}
+          </button>
+        ))}
+      </div>
 
       {showTune && <TunePanel params={params} onChange={updateParams} />}
     </div>

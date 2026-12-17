@@ -47,19 +47,14 @@ export const formatPage = (page: number) => `${String(page).padStart(2, '0')}p`;
 
 export const GENDER_LABEL = { M: 'MEN', W: 'WOMEN' } as const;
 
-/** Crate order (indices into CRATE_ITEMS) with one category regrouped: covers, then men, then women */
-export function orderWithCategorySorted(categoryIndex: number | null): number[] {
-  const natural = CRATE_ITEMS.map((item) => item.index);
-  if (categoryIndex === null) return natural;
-  const inCategory = CRATE_ITEMS.filter((item) => item.categoryIndex === categoryIndex);
+/**
+ * Crate order (indices into CRATE_ITEMS). With `grouped`, every category is regrouped in place:
+ * its cover first, then the men's looks, then the women's.
+ */
+export function crateOrder(grouped: boolean): number[] {
+  if (!grouped) return CRATE_ITEMS.map((item) => item.index);
   const rank = (item: CrateItem) => (item.gender === null ? 0 : item.gender === 'M' ? 1 : 2);
-  const sorted = [...inCategory].sort((a, b) => rank(a) - rank(b) || a.index - b.index);
-  const start = inCategory[0].index;
-  return [...natural.slice(0, start), ...sorted.map((item) => item.index), ...natural.slice(start + sorted.length)];
+  return [...CRATE_ITEMS]
+    .sort((a, b) => a.categoryIndex - b.categoryIndex || rank(a) - rank(b) || a.index - b.index)
+    .map((item) => item.index);
 }
-
-/** Whether a category has both men's and women's spreads, so regrouping means something */
-export const canSortCategory = (categoryIndex: number) => {
-  const genders = new Set(CRATE_ITEMS.filter((i) => i.categoryIndex === categoryIndex).map((i) => i.gender));
-  return genders.has('M') && genders.has('W');
-};

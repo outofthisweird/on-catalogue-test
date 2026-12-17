@@ -9,8 +9,7 @@ import type { RectBox } from '../components/CutoutLightbox';
 import {
   CRATE_ITEMS,
   GENDER_LABEL,
-  canSortCategory,
-  orderWithCategorySorted,
+  crateOrder,
 } from './crateItems';
 
 export type Rect = RectBox;
@@ -28,6 +27,9 @@ interface CrateViewerProps {
   lifted: boolean;
   /** The element showing the current spread, for cutout and pinch-zoom geometry */
   pageRef: React.MutableRefObject<HTMLDivElement | null>;
+  /** Men's looks then women's within every category (full screen only; the stack keeps its order) */
+  grouped: boolean;
+  onGroupedChange: (grouped: boolean) => void;
   onIndexChange: (index: number) => void;
   onCutoutTap: (cutout: CutoutPhoto, originRect: Rect) => void;
   onOpenQr: (qr: QrCodeItem, siblings: QrCodeItem[]) => void;
@@ -51,7 +53,7 @@ interface DragState {
 /**
  * Full-screen spread. Swipe left/right (or arrow keys) to page through the crate; tap empty space
  * or swipe up/down to go back to the stack. Tapping a photo on the spread enlarges it; the bottom
- * bar offers QR codes and, inside a category, regrouping men's and women's looks.
+ * bar offers QR codes and regrouping men's and women's looks within each category.
  */
 export const CrateViewer: React.FC<CrateViewerProps> = ({
   index,
@@ -61,6 +63,8 @@ export const CrateViewer: React.FC<CrateViewerProps> = ({
   blocked,
   lifted,
   pageRef,
+  grouped,
+  onGroupedChange,
   onIndexChange,
   onCutoutTap,
   onOpenQr,
@@ -68,9 +72,7 @@ export const CrateViewer: React.FC<CrateViewerProps> = ({
 }) => {
   const item = CRATE_ITEMS[index];
 
-  // Regrouping lives only in full screen and only inside the category it was turned on in
-  const [sortedCategory, setSortedCategory] = useState<number | null>(null);
-  const order = useMemo(() => orderWithCategorySorted(sortedCategory), [sortedCategory]);
+  const order = useMemo(() => crateOrder(grouped), [grouped]);
   const position = order.indexOf(index);
   const last = order.length - 1;
   const pitch = fullRect.width + 48 * u;
@@ -118,11 +120,6 @@ export const CrateViewer: React.FC<CrateViewerProps> = ({
     },
     [onIndexChange, pitch, x]
   );
-
-  // Leaving the regrouped category puts the crate back in its normal order
-  useEffect(() => {
-    if (sortedCategory !== null && item.categoryIndex !== sortedCategory) setSortedCategory(null);
-  }, [item.categoryIndex, sortedCategory]);
 
   useEffect(() => {
     const onKey = (ev: KeyboardEvent) => {
@@ -242,8 +239,6 @@ export const CrateViewer: React.FC<CrateViewerProps> = ({
 
   const visiblePositions = [position - 1, position, position + 1].filter((p) => p >= 0 && p <= last);
   const qrCodes = item.photo.qrCodes ?? [];
-  const sortable = canSortCategory(item.categoryIndex);
-  const isSorted = sortedCategory === item.categoryIndex;
   const inCategory = order.filter((i) => CRATE_ITEMS[i].categoryIndex === item.categoryIndex);
   const categoryPos = inCategory.indexOf(index);
   const tag = item.gender ? GENDER_LABEL[item.gender] : 'COVER';
@@ -351,23 +346,19 @@ export const CrateViewer: React.FC<CrateViewerProps> = ({
             <HudButton label="다음 페이지" onClick={() => goToPosition(position + 1)} disabled={position === last}>
               <ChevronRight className="h-4 w-4" />
             </HudButton>
-            {sortable && (
-              <>
-                <Divider />
-                <button
-                  type="button"
-                  aria-pressed={isSorted}
-                  aria-label="이 카테고리를 남성·여성 순으로 모아 보기"
-                  onClick={() => setSortedCategory(isSorted ? null : item.categoryIndex)}
-                  className={`flex h-9 items-center gap-1.5 rounded-full px-3 text-[11px] font-semibold tracking-[0.08em] whitespace-nowrap outline-none transition-colors ${
-                    isSorted ? 'bg-white text-black' : 'text-white/85 active:bg-white/15'
-                  }`}
-                >
-                  <ArrowDownUp className="h-3.5 w-3.5" />
-                  MEN / WOMEN
-                </button>
-              </>
-            )}
+            <Divider />
+            <button
+              type="button"
+              aria-pressed={grouped}
+              aria-label="카테고리마다 남성·여성 순으로 모아 보기"
+              onClick={() => onGroupedChange(!grouped)}
+              className={`flex h-9 items-center gap-1.5 rounded-full px-3 text-[11px] font-semibold tracking-[0.08em] whitespace-nowrap outline-none transition-colors ${
+                grouped ? 'bg-white text-black' : 'text-white/85 active:bg-white/15'
+              }`}
+            >
+              <ArrowDownUp className="h-3.5 w-3.5" />
+              MEN / WOMEN
+            </button>
             {qrCodes.length > 0 && (
               <>
                 <Divider />
