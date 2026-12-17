@@ -8,7 +8,6 @@ const CRATE_ITEMS = STACK_ITEMS;
 import { CrateEngine } from './crateEngine';
 import { BLUR_EDGE, BLUR_LEVELS, BLUR_PADS, BLUR_WIDTH, blurSrc } from './crateItems';
 import {
-  CRATE_STYLES,
   DEFAULT_PARAMS,
   DESIGN_H,
   DESIGN_W,
@@ -57,11 +56,8 @@ export const CrateApp: React.FC = () => {
   const query = new URLSearchParams(window.location.search);
   // The tuning sliders are a development tool only; published builds never show them
   const showTune = import.meta.env.DEV && query.get('tune') === '1';
-  // Stack style under comparison (B/C switch, bottom left); ?style=paper|front opens on one
-  const [style, setStyle] = useState<CrateStyle>(() => {
-    const fromUrl = query.get('style');
-    return CRATE_STYLES.some((s) => s.id === fromUrl) ? (fromUrl as CrateStyle) : 'front';
-  });
+  // Stack style: B (paper, a passing card turns over and shows its back)
+  const style: CrateStyle = 'paper';
   const styleRef = useRef(style);
   styleRef.current = style;
   const veilRefs = useRef<(HTMLDivElement | null)[]>([]);
@@ -581,26 +577,6 @@ export const CrateApp: React.FC = () => {
           />
         )}
       </AnimatePresence>
-
-      {/* Style comparison switch */}
-      <div
-        className="absolute flex gap-1 rounded-full border border-black/10 bg-white/90 p-1 text-[11px] font-medium"
-        style={{ left: 18 * u, bottom: 18 * u, zIndex: TEXT_Z }}
-        onPointerDown={(ev) => ev.stopPropagation()}
-      >
-        {CRATE_STYLES.map((s) => (
-          <button
-            key={s.id}
-            type="button"
-            onClick={() => setStyle(s.id)}
-            className={`rounded-full px-3 py-1.5 outline-none transition-colors ${
-              style === s.id ? 'bg-black text-white' : 'text-black/60 active:bg-black/10'
-            }`}
-          >
-            {s.label}
-          </button>
-        ))}
-      </div>
 
       {showTune && <TunePanel params={params} onChange={updateParams} />}
     </div>
