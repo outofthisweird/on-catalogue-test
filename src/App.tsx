@@ -2,6 +2,9 @@ import React, { lazy, Suspense } from 'react';
 import { TEST_BUILD_FOLDERS } from './data/testBuildFolders';
 import { TestBuildFolderApp } from './components/TestBuildFolderApp';
 
+// Record-crate redesign in progress; only downloaded for ?view=crate
+const CrateApp = lazy(() => import('./crate/CrateApp'));
+
 // Only downloaded for ?legacy=1
 const LegacyApp = lazy(async () => {
   const [{ FolderStackApp }, { FOLDERS }] = await Promise.all([
@@ -12,9 +15,16 @@ const LegacyApp = lazy(async () => {
 });
 
 export const App: React.FC = () => {
-  const isLegacy =
-    typeof window !== 'undefined' &&
-    new URLSearchParams(window.location.search).get('legacy') === '1';
+  const query = typeof window !== 'undefined' ? new URLSearchParams(window.location.search) : null;
+  const isLegacy = query?.get('legacy') === '1';
+
+  if (query?.get('view') === 'crate') {
+    return (
+      <Suspense fallback={null}>
+        <CrateApp />
+      </Suspense>
+    );
+  }
 
   if (isLegacy) {
     return (
