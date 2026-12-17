@@ -35,6 +35,10 @@ const BLUR_RASTER = 0.5;
 const BLUR_WINDOW = 8;
 /** Text and controls sit above every card and effect (cards go up to 2000; full screen is 5000) */
 const TEXT_Z = 4000;
+/** Without a touch for this long, the stack starts showing itself */
+const IDLE_MS = 60_000;
+/** Time each spread rests at the front while showing itself */
+const SHOWCASE_STEP_MS = 3200;
 /** Depth of the soft-focus bands at the top and bottom of the stack (design px) */
 const STACK_BLUR_BAND = 220;
 /** Blur radii of the bands, inner to outer (CSS px); lighter than full screen's, since cards blur too */
@@ -236,6 +240,44 @@ export const CrateApp: React.FC = () => {
     const e = engineRef.current;
     if (e) applyFrame(e.pos, e.settle);
   }, [applyFrame]);
+
+  // Idle showcase: on start, and after a minute without a touch, the stack walks through every
+  // spread on its own, one at a time, then rewinds to the first and goes round again. Any touch,
+  // wheel or key hands control straight back; left open, full screen closes back to the stack.
+  useEffect(() => {
+    let lastInput = -Infinity; // start in showcase mode
+    let lastStep = performance.now();
+    const onInput = () => {
+      lastInput = performance.now();
+    };
+    const opts = { capture: true, passive: true } as const;
+    window.addEventListener('pointerdown', onInput, opts);
+    window.addEventListener('wheel', onInput, opts);
+    window.addEventListener('keydown', onInput, opts);
+    const timer = window.setInterval(() => {
+      const e = engineRef.current;
+      const now = performance.now();
+      if (!e || now - lastInput < IDLE_MS) {
+        lastStep = now;
+        return;
+      }
+      if (openIndexRef.current !== null) {
+        closeCard();
+        lastStep = now;
+        return;
+      }
+      if (e.isMoving || now - lastStep < SHOWCASE_STEP_MS) return;
+      lastStep = now;
+      const last = CRATE_ITEMS.length - 1;
+      e.goTo(e.current >= last ? 0 : e.current + 1);
+    }, 250);
+    return () => {
+      window.clearInterval(timer);
+      window.removeEventListener('pointerdown', onInput, opts);
+      window.removeEventListener('wheel', onInput, opts);
+      window.removeEventListener('keydown', onInput, opts);
+    };
+  }, [closeCard]);
 
   const handleTap = useCallback(
     (card: number | null) => {
