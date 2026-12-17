@@ -96,27 +96,25 @@ export const CrateApp: React.FC = () => {
       el.style.zIndex = String(pose.zIndex);
       el.style.opacity = String(pose.opacity);
       // Depth of field from pre-blurred Gaussian copies whose edges (frame included) blur out too.
-      // Level 1 sits under the sharp card, which fades away over it; each higher level fades in
-      // over the one below, so stepping between levels never pops.
+      // Every level lies over the sharp card and fades in over the one below it. The layer under
+      // a fading one always stays fully on, so a card never turns see-through mid-move.
       const layers = blurRefs.current[i];
       const sharp = sharpRefs.current[i];
       const b = layers ? pose.blur : 0;
       const base = Math.floor(b);
       const frac = b - base;
       if (sharp) {
-        const v = base === 0 ? (1 - frac).toFixed(2) : '0';
+        const v = base === 0 ? '1' : '0';
         if (sharp.style.opacity !== v) {
           sharp.style.opacity = v;
-          sharp.style.visibility = v === '0.00' || v === '0' ? 'hidden' : 'visible';
+          sharp.style.visibility = v === '0' ? 'hidden' : 'visible';
         }
       }
       if (layers) {
         for (let l = 1; l <= layers.length; l += 1) {
           const layer = layers[l - 1];
           if (!layer) continue;
-          // Level 1 eases in under the fading sharp card, so its soft edge never shows on its own
-          const o =
-            b < 0.01 ? 0 : l === base ? 1 : l === base + 1 ? (l === 1 ? Math.min(1, frac * 2) : frac) : 0;
+          const o = l === base ? 1 : l === base + 1 ? frac : 0;
           const v = o > 0.01 ? o.toFixed(2) : '0';
           if (layer.style.opacity !== v) {
             layer.style.opacity = v;
@@ -415,8 +413,7 @@ export const CrateApp: React.FC = () => {
                       transformOrigin: '0 0',
                       opacity: 0,
                       visibility: 'hidden',
-                      // Level 1 lies under the sharp card, the others over it
-                      zIndex: k === 0 ? 0 : 2,
+                      zIndex: 2 + k,
                     }}
                   >
                     <BitmapCanvas
@@ -445,7 +442,7 @@ export const CrateApp: React.FC = () => {
                 veilRefs.current[i] = el;
               }}
               className="pointer-events-none absolute inset-0"
-              style={{ zIndex: 3, background: 'rgba(250,250,248,0.8)', opacity: 0 }}
+              style={{ zIndex: 6, background: 'rgba(250,250,248,0.8)', opacity: 0 }}
             />
           </div>
         ))}
