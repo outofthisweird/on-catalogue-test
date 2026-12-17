@@ -14,7 +14,6 @@ import {
   SPREAD_ASPECT,
   poseCard,
   type CrateParams,
-  type CrateStyle,
 } from './crateLayout';
 import { TunePanel } from './TunePanel';
 import { ProgressiveBlur } from './ProgressiveBlur';
@@ -56,10 +55,6 @@ export const CrateApp: React.FC = () => {
   const query = new URLSearchParams(window.location.search);
   // The tuning sliders are a development tool only; published builds never show them
   const showTune = import.meta.env.DEV && query.get('tune') === '1';
-  // Stack style: B (paper, a passing card turns over and shows its back)
-  const style: CrateStyle = 'paper';
-  const styleRef = useRef(style);
-  styleRef.current = style;
   const veilRefs = useRef<(HTMLDivElement | null)[]>([]);
   const blurRefs = useRef<(HTMLDivElement | null)[][]>([]);
   const sharpRefs = useRef<(HTMLDivElement | null)[]>([]);
@@ -97,7 +92,7 @@ export const CrateApp: React.FC = () => {
     for (let i = 0; i < CRATE_ITEMS.length; i += 1) {
       const el = cardRefs.current[i];
       if (!el) continue;
-      const pose = poseCard(i - pos, settle, p, u, styleRef.current, tilt);
+      const pose = poseCard(i - pos, settle, p, u, tilt);
       if (!pose.visible) {
         if (el.style.visibility !== 'hidden') el.style.visibility = 'hidden';
         continue;
@@ -195,12 +190,12 @@ export const CrateApp: React.FC = () => {
     return { left: r.left, top: r.top, width: r.width, height: r.height };
   };
 
-  // Switching style re-poses the stack where it stands; so does a new aim, whose nearby cards
+  // A new aim re-poses the stack where it stands: its nearby cards
   // have just mounted their blur layers and would otherwise stay sharp until the next move
   useLayoutEffect(() => {
     const e = engineRef.current;
     if (e) applyFrame(e.pos, e.settle, e.tilt);
-  }, [style, current, applyFrame]);
+  }, [current, applyFrame]);
 
   const openCard = useCallback((index: number) => {
     const rect = cardRect(index);
@@ -440,8 +435,8 @@ export const CrateApp: React.FC = () => {
               height: cardH,
               visibility: 'hidden',
               transformOrigin: '50% 50%',
-              backfaceVisibility: style === 'paper' ? 'visible' : 'hidden',
-              WebkitBackfaceVisibility: style === 'paper' ? 'visible' : 'hidden',
+              backfaceVisibility: 'visible',
+              WebkitBackfaceVisibility: 'visible',
             }}
           >
             {params.dofBlur > 0 &&

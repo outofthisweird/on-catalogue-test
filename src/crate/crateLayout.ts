@@ -42,14 +42,10 @@ export interface CrateParams {
   depthUp: number;
   /** Depth pushed back for cards below the centre (design px) */
   depthDown: number;
-  /** Front-only style: share of the usual lean (lower = cards stand up more, showing more face) */
-  frontLean: number;
   /** Depth of field: blur levels gained per card away from the aim (0 = off) */
   dofBlur: number;
   /** Depth of field: highest blur level any card reaches (up to 3) */
   dofMax: number;
-  /** Front-only style: how far cards below the aim come toward the viewer (design px) */
-  frontNear: number;
   /** Lift of the centre card toward the viewer, always on (design px) */
   liftBase: number;
   /** Extra lift once settled (design px) */
@@ -90,8 +86,6 @@ export const DEFAULT_PARAMS: CrateParams = {
   spreadFalloff: 3.4,
   depthUp: 260,
   depthDown: 40,
-  frontNear: 160,
-  frontLean: 0.78,
   dofBlur: 1,
   dofMax: 3,
   liftBase: 40,
@@ -106,18 +100,6 @@ export const DEFAULT_PARAMS: CrateParams = {
   settleTime: 110,
   visibleRange: 7,
 };
-
-/**
- * How cards below the aim are shown (compared side by side on the iPad):
- * - flip: they lean forward and still show their front (the first prototype)
- * - paper: they turn over the edge and show their back, the print showing through like thin paper
- * - front: no card ever turns over; every card leans back and faces the viewer
- */
-export type CrateStyle = 'flip' | 'paper' | 'front';
-export const CRATE_STYLES: { id: CrateStyle; label: string }[] = [
-  { id: 'paper', label: 'B 종이 비침' },
-  { id: 'front', label: 'C 앞면만' },
-];
 
 export interface CardPose {
   transform: string;
@@ -153,7 +135,6 @@ export function poseCard(
   settle: number,
   p: CrateParams,
   u: number,
-  style: CrateStyle = 'flip',
   /** Blend of rest (1) vs skim (0) tilt; defaults to settle */
   tilt: number = settle
 ): CardPose {
@@ -168,35 +149,27 @@ export function poseCard(
 
   const range = Math.max(0.1, p.skimRange);
   const cross = Math.max(0.05, p.skimCross);
-  let restAngle: number;
+  // Resting: the sharp curve stands the centre card upright and leans its neighbours away.
+  let restAngle = p.tiltMax * Math.tanh(p.tiltSharpness * d) + p.centerTilt * focus;
+  // Moving: cards keep leaning so the finger skims across their tops instead of flipping each one.
+  // The card at the aim leans back at a readable angle (seen obliquely from in front, like looking
+  // into an LP crate); just below the aim a card lies almost edge-on and hands over to the
+  // forward-leaning side there, so the swap is invisible.
   let skimAngle: number;
-
-  if (style === 'front') {
-    // Every card leans back the same way, so only fronts are ever seen; the aim card stands up
-    restAngle = -p.frontLean * p.tiltMax * Math.tanh(p.tiltSharpness * ad) + p.centerTilt * focus;
-    skimAngle = -p.frontLean * (p.skimCenter + (p.skimTilt - p.skimCenter) * smoothstep(ad / range));
+  if (d <= cross) {
+    const lean =
+      d >= 0
+        ? p.skimCenter + (p.skimEdge - p.skimCenter) * smoothstep(d / cross)
+        : p.skimCenter + (p.skimTilt - p.skimCenter) * smoothstep(-d / range);
+    skimAngle = -lean;
   } else {
-    // Resting: the sharp curve stands the centre card upright and leans its neighbours away.
-    restAngle = p.tiltMax * Math.tanh(p.tiltSharpness * d) + p.centerTilt * focus;
-    // Moving: cards keep leaning so the finger skims across their tops instead of flipping each one.
-    // The card at the aim leans back at a readable angle (seen obliquely from in front, like looking
-    // into an LP crate); just below the aim a card lies almost edge-on and hands over to the
-    // forward-leaning side there, so the swap is invisible.
-    if (d <= cross) {
-      const lean =
-        d >= 0
-          ? p.skimCenter + (p.skimEdge - p.skimCenter) * smoothstep(d / cross)
-          : p.skimCenter + (p.skimTilt - p.skimCenter) * smoothstep(-d / range);
-      skimAngle = -lean;
-    } else {
-      skimAngle = p.skimEdge + (p.skimTilt - p.skimEdge) * smoothstep((d - cross) / range);
-    }
-    if (style === 'paper' && d > cross) {
-      // Same plane, turned over: keeps rotating forward past edge-on instead of swapping sides,
-      // so a passing card really flips and then shows its back
-      skimAngle -= 180;
-      if (restAngle > 0) restAngle -= 180;
-    }
+    skimAngle = p.skimEdge + (p.skimTilt - p.skimEdge) * smoothstep((d - cross) / range);
+  }
+  if (d > cross) {
+    // Same plane, turned over: keeps rotating forward past edge-on instead of swapping sides,
+    // so a passing card really flips and then shows its back
+    skimAngle -= 180;
+    if (restAngle > 0) restAngle -= 180;
   }
   const angle = skimAngle + (restAngle - skimAngle) * tilt;
   const y =
@@ -204,9 +177,7 @@ export function poseCard(
     p.gapSettled * settle * Math.tanh(d * 2) -
     p.riseSettled * settledFocus;
   const recede = 1 - Math.exp(-ad / 1.6);
-  // Front-only: records below the aim are the ones nearer to you in the crate, so they come forward
-  const below = style === 'front' && d > 0 ? p.frontNear : -p.depthDown;
-  const z = (d < 0 ? -p.depthUp : below) * recede + p.liftBase * focus + p.liftSettled * settledFocus;
+  const z = (d < 0 ? -p.depthUp : -p.depthDown) * recede + p.liftBase * focus + p.liftSettled * settledFocus;
   const scale = 1 + p.zoomSettled * settledFocus;
 
   const transform =
@@ -216,13 +187,7 @@ export function poseCard(
 
   return {
     transform,
-    zIndex:
-      style === 'front'
-        ? // Nearer records overlap the ones behind while browsing; the aim card rises above them once settled
-          settledFocus > 0.35
-          ? 2000
-          : 1000 + Math.round(d * 20)
-        : 1000 - Math.round(stackRank(d, cross) * 20),
+    zIndex: 1000 - Math.round(stackRank(d, cross) * 20),
     opacity: Math.min(1, Math.max(0, (p.visibleRange + 0.5 - ad) / 1.5)),
     focus,
     visible: true,
