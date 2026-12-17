@@ -386,8 +386,8 @@ export const CrateApp: React.FC = () => {
       ({ pos, settle, tilt }) => applyFrame(pos, settle, tilt)
     );
     engineRef.current = engine;
-    // Open on the first category's cover, which now stands at the front of its group
-    engine.jumpTo(SLOT_OF[0]);
+    // Open on the Running cover, which stands at the front of its group
+    engine.jumpTo(SLOT_OF[CRATE_CATEGORIES.find((c) => c.id === 'running')?.firstIndex ?? 0]);
     // Dev-only handle for inspecting frozen poses from the console
     if (import.meta.env.DEV) Object.assign(window, { __crate: { engine, applyFrame, paramsRef } });
     return () => engine.destroy();
@@ -511,7 +511,7 @@ export const CrateApp: React.FC = () => {
       // Next card once this one has risen and been shown for a moment; the slow spring and the
       // gentle sink make each move flow on from the last rather than pop
       if (e.isMoving || e.restedFor() < SHOWCASE_HOLD_S) return;
-      e.goTo(e.current + 1, true);
+      e.goTo(e.current - 1, true);
     }, 100);
     return () => {
       window.clearInterval(timer);
