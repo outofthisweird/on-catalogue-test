@@ -88,6 +88,9 @@ export const CrateApp: React.FC = () => {
       el.style.transform = pose.transform;
       el.style.zIndex = String(pose.zIndex);
       el.style.opacity = String(pose.opacity);
+      // Depth of field; written only when the step changes, since a new blur radius re-rasterises
+      const blur = pose.blur > 0 ? `blur(${pose.blur}px)` : 'none';
+      if (el.style.filter !== blur) el.style.filter = blur;
       // Back of the paper: the print shows through, mirrored and washed out
       const veil = veilRefs.current[i];
       if (veil) veil.style.opacity = pose.backside ? '1' : '0';

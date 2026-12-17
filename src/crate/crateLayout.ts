@@ -42,6 +42,12 @@ export interface CrateParams {
   depthUp: number;
   /** Depth pushed back for cards below the centre (design px) */
   depthDown: number;
+  /** Front-only style: share of the usual lean (lower = cards stand up more, showing more face) */
+  frontLean: number;
+  /** Depth of field: blur per card away from the aim (design px; 0 = off) */
+  dofBlur: number;
+  /** Depth of field: blur never goes past this (design px) */
+  dofMax: number;
   /** Front-only style: how far cards below the aim come toward the viewer (design px) */
   frontNear: number;
   /** Lift of the centre card toward the viewer, always on (design px) */
@@ -85,6 +91,9 @@ export const DEFAULT_PARAMS: CrateParams = {
   depthUp: 260,
   depthDown: 40,
   frontNear: 160,
+  frontLean: 0.78,
+  dofBlur: 1.6,
+  dofMax: 5,
   liftBase: 40,
   liftSettled: 70,
   riseSettled: 14,
@@ -120,6 +129,8 @@ export interface CardPose {
   visible: boolean;
   /** The card has turned over and shows its back */
   backside: boolean;
+  /** Depth-of-field blur in CSS px, in 0.5 px steps so it only changes now and then */
+  blur: number;
 }
 
 const smoothstep = (t: number) => {
@@ -130,7 +141,7 @@ const smoothstep = (t: number) => {
 export function poseCard(d: number, settle: number, p: CrateParams, u: number, style: CrateStyle = 'flip'): CardPose {
   const ad = Math.abs(d);
   if (ad > p.visibleRange + 0.5) {
-    return { transform: '', zIndex: 0, opacity: 0, visible: false, focus: 0, backside: false };
+    return { transform: '', zIndex: 0, opacity: 0, visible: false, focus: 0, backside: false, blur: 0 };
   }
 
   // 1 at the centre, 0 one card away
@@ -144,8 +155,8 @@ export function poseCard(d: number, settle: number, p: CrateParams, u: number, s
 
   if (style === 'front') {
     // Every card leans back the same way, so only fronts are ever seen; the aim card stands up
-    restAngle = -p.tiltMax * Math.tanh(p.tiltSharpness * ad) + p.centerTilt * focus;
-    skimAngle = -(p.skimCenter + (p.skimTilt - p.skimCenter) * smoothstep(ad / range));
+    restAngle = -p.frontLean * p.tiltMax * Math.tanh(p.tiltSharpness * ad) + p.centerTilt * focus;
+    skimAngle = -p.frontLean * (p.skimCenter + (p.skimTilt - p.skimCenter) * smoothstep(ad / range));
   } else {
     // Resting: the sharp curve stands the centre card upright and leans its neighbours away.
     restAngle = p.tiltMax * Math.tanh(p.tiltSharpness * d) + p.centerTilt * focus;
@@ -198,5 +209,7 @@ export function poseCard(d: number, settle: number, p: CrateParams, u: number, s
     focus,
     visible: true,
     backside: angle < -90 || angle > 90,
+    // Sharp at the aim (and on the card being risen), softer the further a card is from it
+    blur: Math.round(Math.min(p.dofMax, p.dofBlur * Math.max(0, ad - 0.35)) * u * 2) / 2,
   };
 }
