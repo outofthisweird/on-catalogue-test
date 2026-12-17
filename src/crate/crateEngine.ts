@@ -102,6 +102,17 @@ export class CrateEngine {
     this.springTo(index);
   }
 
+  /** Put the stack on a card instantly, already risen (used while paging in full screen) */
+  jumpTo(index: number) {
+    window.clearTimeout(this.wheelTimer);
+    this.pos = this.target = this.clampIndex(index);
+    this.vel = 0;
+    this.mode = 'idle';
+    this.restSince = performance.now() - this.getParams().settleDelay;
+    this.settle = 1;
+    this.onFrame({ pos: this.pos, settle: this.settle });
+  }
+
   step(delta: number) {
     const base = this.mode === 'spring' ? this.target : this.current;
     this.goTo(base + delta);

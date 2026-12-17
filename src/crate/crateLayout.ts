@@ -18,6 +18,12 @@ export interface CrateParams {
   perspective: number;
   /** Max tilt of cards away from the centre (deg) */
   tiltMax: number;
+  /** While moving: tilt of cards passing the centre (deg, near 90 = only the top edge shows) */
+  skimCenter: number;
+  /** While moving: tilt of cards far from the centre (deg) */
+  skimTilt: number;
+  /** While moving: how many cards it takes to ease from skimCenter to skimTilt */
+  skimRange: number;
   /** Extra tilt of the centre card so its top leans toward the viewer (deg, negative = toward) */
   centerTilt: number;
   /** How sharply a card flips as it crosses the centre (higher = snappier "LP flip") */
@@ -60,6 +66,9 @@ export const DEFAULT_PARAMS: CrateParams = {
   perspective: 1500,
   tiltMax: 68,
   centerTilt: -12,
+  skimCenter: 82,
+  skimTilt: 62,
+  skimRange: 3,
   tiltSharpness: 1.6,
   spreadY: 470,
   spreadFalloff: 3.4,
@@ -102,7 +111,15 @@ export function poseCard(d: number, settle: number, p: CrateParams, u: number): 
   const focus = smoothstep(1 - ad);
   const settledFocus = focus * settle;
 
-  const angle = p.tiltMax * Math.tanh(p.tiltSharpness * d) + p.centerTilt * focus;
+  // Resting: the sharp curve stands the centre card upright and leans its neighbours away.
+  const restAngle = p.tiltMax * Math.tanh(p.tiltSharpness * d) + p.centerTilt * focus;
+  // Moving: no card ever opens up. Cards passing the centre lie almost flat, so the finger only
+  // skims their top edges like thumbing through LPs; a card crossing the centre goes from one thin
+  // strip to the other, never through a face-on flip. d = 0 leans like the cards above it.
+  const skimSide = d > 0 ? 1 : -1;
+  const skimAngle =
+    skimSide * (p.skimCenter + (p.skimTilt - p.skimCenter) * smoothstep(ad / Math.max(0.1, p.skimRange)));
+  const angle = skimAngle + (restAngle - skimAngle) * settle;
   const y =
     p.spreadY * Math.tanh(d / p.spreadFalloff) +
     p.gapSettled * settle * Math.tanh(d * 2) -

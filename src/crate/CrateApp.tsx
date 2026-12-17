@@ -1,19 +1,13 @@
 import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { AnimatePresence, motion } from 'framer-motion';
+import { AnimatePresence } from 'framer-motion';
 import { CRATE_CATEGORIES, CRATE_ITEMS, formatPage } from './crateItems';
 import { CrateEngine } from './crateEngine';
 import { DEFAULT_PARAMS, DESIGN_H, DESIGN_W, SPREAD_ASPECT, poseCard, type CrateParams } from './crateLayout';
 import { TunePanel } from './TunePanel';
+import { CrateViewer, type Rect } from './CrateViewer';
 
 const TAP_SLOP = 8;
 const TAP_MAX_MS = 350;
-
-interface Rect {
-  left: number;
-  top: number;
-  width: number;
-  height: number;
-}
 
 const readUnit = () => Math.min(window.innerWidth / DESIGN_W, window.innerHeight / DESIGN_H);
 
@@ -33,6 +27,7 @@ export const CrateApp: React.FC = () => {
   const [current, setCurrent] = useState(0);
   const currentRef = useRef(0);
   const [openRect, setOpenRect] = useState<Rect | null>(null);
+  const [closeRect, setCloseRect] = useState<Rect | null>(null);
   const openIndexRef = useRef<number | null>(null);
   const [openIndex, setOpenIndex] = useState<number | null>(null);
   const pointerRef = useRef<{
@@ -52,11 +47,12 @@ export const CrateApp: React.FC = () => {
       const el = cardRefs.current[i];
       if (!el) continue;
       const pose = poseCard(i - pos, settle, p, u);
-      if (!pose.visible || openIndexRef.current === i) {
+      if (!pose.visible) {
         if (el.style.visibility !== 'hidden') el.style.visibility = 'hidden';
         continue;
       }
-      el.style.visibility = 'visible';
+      // The card open in full screen keeps its pose (closing flies back to it) but stays hidden
+      el.style.visibility = openIndexRef.current === i ? 'hidden' : 'visible';
       el.style.transform = pose.transform;
       el.style.zIndex = String(pose.zIndex);
       el.style.opacity = String(pose.opacity);
@@ -79,6 +75,8 @@ export const CrateApp: React.FC = () => {
     );
     engineRef.current = engine;
     engine.kick();
+    // Dev-only handle for inspecting frozen poses from the console
+    if (import.meta.env.DEV) Object.assign(window, { __crate: { engine, applyFrame, paramsRef } });
     return () => engine.destroy();
   }, [applyFrame]);
 
@@ -104,16 +102,33 @@ export const CrateApp: React.FC = () => {
     [applyFrame]
   );
 
-  const openCard = useCallback((index: number) => {
+  const cardRect = (index: number): Rect | null => {
     const el = cardRefs.current[index];
-    if (!el) return;
+    if (!el) return null;
     const r = el.getBoundingClientRect();
+    return { left: r.left, top: r.top, width: r.width, height: r.height };
+  };
+
+  const openCard = useCallback((index: number) => {
+    const rect = cardRect(index);
+    if (!rect) return;
     openIndexRef.current = index;
     setOpenIndex(index);
-    setOpenRect({ left: r.left, top: r.top, width: r.width, height: r.height });
+    setOpenRect(rect);
+    setCloseRect(rect);
+  }, []);
+
+  // Paging in full screen moves the stack underneath, so closing lands on the right card
+  const onViewerIndexChange = useCallback((index: number) => {
+    openIndexRef.current = index;
+    setOpenIndex(index);
+    engineRef.current?.jumpTo(index);
   }, []);
 
   const closeCard = useCallback(() => {
+    const index = openIndexRef.current;
+    if (index === null) return;
+    setCloseRect(cardRect(index));
     setOpenIndex(null);
   }, []);
 
@@ -204,10 +219,8 @@ export const CrateApp: React.FC = () => {
     const onKey = (ev: KeyboardEvent) => {
       const e = engineRef.current;
       if (!e) return;
-      if (openIndexRef.current !== null) {
-        if (ev.key === 'Escape' || ev.key === 'Enter' || ev.key === ' ') closeCard();
-        return;
-      }
+      // The full-screen viewer handles its own keys
+      if (openIndexRef.current !== null) return;
       if (ev.key === 'ArrowDown' || ev.key === 'ArrowRight' || ev.key === 'PageDown') e.step(1);
       else if (ev.key === 'ArrowUp' || ev.key === 'ArrowLeft' || ev.key === 'PageUp') e.step(-1);
       else if (ev.key === 'Home') e.goTo(0);
@@ -218,7 +231,7 @@ export const CrateApp: React.FC = () => {
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [closeCard, handleTap]);
+  }, [handleTap]);
 
   const u = unit;
   const cardW = params.cardWidth * u;
@@ -334,36 +347,18 @@ export const CrateApp: React.FC = () => {
         {formatPage(active.page)}
       </div>
 
-      {/* Full screen (step 1: placeholder only; step 4 swaps in pinch-zoom, cutouts and QR) */}
-      <AnimatePresence onExitComplete={onOverlayGone}>
+      {/* Full screen (placeholder for now; step 4 swaps in pinch-zoom, cutouts and QR) */}
+      <AnimatePresence custom={closeRect ?? openRect} onExitComplete={onOverlayGone}>
         {openIndex !== null && openRect && (
-          <motion.div
-            key="overlay"
-            className="absolute inset-0"
-            style={{ zIndex: 5000 }}
-            onPointerDown={(ev) => ev.stopPropagation()}
-            onClick={closeCard}
-          >
-            <motion.div
-              className="absolute inset-0 bg-white"
-              initial={{ opacity: 0 }}
-              animate={{ opacity: 1 }}
-              exit={{ opacity: 0 }}
-              transition={{ duration: 0.25 }}
-            />
-            <motion.div
-              className="absolute flex items-center justify-center"
-              style={{ background: '#444' }}
-              initial={{ ...openRect }}
-              animate={{ ...fullRect }}
-              exit={{ ...openRect }}
-              transition={{ type: 'spring', stiffness: 260, damping: 30, mass: 0.9 }}
-            >
-              <span style={{ color: '#fff', fontSize: 28 * u, letterSpacing: '0.04em', fontWeight: 500 }}>
-                {CRATE_ITEMS[openIndex].categoryName} · {formatPage(CRATE_ITEMS[openIndex].page)}
-              </span>
-            </motion.div>
-          </motion.div>
+          <CrateViewer
+            key="viewer"
+            index={openIndex}
+            originRect={openRect}
+            fullRect={fullRect}
+            u={u}
+            onIndexChange={onViewerIndexChange}
+            onClose={closeCard}
+          />
         )}
       </AnimatePresence>
 
