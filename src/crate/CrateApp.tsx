@@ -115,7 +115,8 @@ export const CrateApp: React.FC = () => {
         const v = base === 0 ? '1' : '0';
         if (sharp.style.opacity !== v) {
           sharp.style.opacity = v;
-          sharp.style.visibility = v === '0' ? 'hidden' : 'visible';
+          // '' inherits: an explicit 'visible' would show this layer even inside a hidden card
+          sharp.style.visibility = v === '0' ? 'hidden' : '';
         }
       }
       if (layers) {
@@ -126,7 +127,7 @@ export const CrateApp: React.FC = () => {
           const v = o > 0.01 ? o.toFixed(2) : '0';
           if (layer.style.opacity !== v) {
             layer.style.opacity = v;
-            layer.style.visibility = v === '0' ? 'hidden' : 'visible';
+            layer.style.visibility = v === '0' ? 'hidden' : '';
           }
         }
       }
