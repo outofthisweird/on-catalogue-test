@@ -104,6 +104,9 @@ export const CrateApp: React.FC = () => {
       const base = Math.floor(b);
       const frac = b - base;
       if (sharp) {
+        // The card at the aim gets a slightly heavier frame than the rest
+        const ow = pose.focus > 0.5 ? '1.5px' : '1px';
+        if (sharp.style.outlineWidth !== ow) sharp.style.outlineWidth = ow;
         const v = base === 0 ? '1' : '0';
         if (sharp.style.opacity !== v) {
           sharp.style.opacity = v;
