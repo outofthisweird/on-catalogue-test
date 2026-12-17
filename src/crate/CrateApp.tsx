@@ -95,13 +95,13 @@ export const CrateApp: React.FC = () => {
     dragging: boolean;
   } | null>(null);
 
-  const applyFrame = useCallback((pos: number, settle: number) => {
+  const applyFrame = useCallback((pos: number, settle: number, tilt: number = settle) => {
     const p = paramsRef.current;
     const u = unitRef.current;
     for (let i = 0; i < CRATE_ITEMS.length; i += 1) {
       const el = cardRefs.current[i];
       if (!el) continue;
-      const pose = poseCard(i - pos, settle, p, u, styleRef.current);
+      const pose = poseCard(i - pos, settle, p, u, styleRef.current, tilt);
       if (!pose.visible) {
         if (el.style.visibility !== 'hidden') el.style.visibility = 'hidden';
         continue;
@@ -160,7 +160,7 @@ export const CrateApp: React.FC = () => {
       CRATE_ITEMS.length,
       () => paramsRef.current,
       () => unitRef.current,
-      ({ pos, settle }) => applyFrame(pos, settle)
+      ({ pos, settle, tilt }) => applyFrame(pos, settle, tilt)
     );
     engineRef.current = engine;
     // Open on the first category's cover, which now stands at the front of its group
@@ -176,7 +176,7 @@ export const CrateApp: React.FC = () => {
       unitRef.current = u;
       setUnit(u);
       const e = engineRef.current;
-      if (e) applyFrame(e.pos, e.settle);
+      if (e) applyFrame(e.pos, e.settle, e.tilt);
     };
     window.addEventListener('resize', onResize);
     return () => window.removeEventListener('resize', onResize);
@@ -187,7 +187,7 @@ export const CrateApp: React.FC = () => {
       paramsRef.current = next;
       setParams(next);
       const e = engineRef.current;
-      if (e) applyFrame(e.pos, e.settle);
+      if (e) applyFrame(e.pos, e.settle, e.tilt);
     },
     [applyFrame]
   );
@@ -203,7 +203,7 @@ export const CrateApp: React.FC = () => {
   // have just mounted their blur layers and would otherwise stay sharp until the next move
   useLayoutEffect(() => {
     const e = engineRef.current;
-    if (e) applyFrame(e.pos, e.settle);
+    if (e) applyFrame(e.pos, e.settle, e.tilt);
   }, [style, current, applyFrame]);
 
   const openCard = useCallback((index: number) => {
@@ -238,7 +238,7 @@ export const CrateApp: React.FC = () => {
     openIndexRef.current = null;
     setOpenRect(null);
     const e = engineRef.current;
-    if (e) applyFrame(e.pos, e.settle);
+    if (e) applyFrame(e.pos, e.settle, e.tilt);
   }, [applyFrame]);
 
   // Idle showcase: on start, and after a minute without a touch, the stack walks through every

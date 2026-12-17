@@ -16,6 +16,8 @@ interface Sample {
 export interface CrateFrame {
   pos: number;
   settle: number;
+  /** How far the cards' tilt follows the resting curve (1) rather than the skim lean (0) */
+  tilt: number;
 }
 
 /**
@@ -27,6 +29,7 @@ export class CrateEngine {
   pos = 0;
   vel = 0;
   settle = 0;
+  tilt = 0;
   private mode: Mode = 'idle';
   private target = 0;
   private restSince = 0;
@@ -127,7 +130,8 @@ export class CrateEngine {
     this.mode = 'idle';
     this.restSince = performance.now() - this.getParams().settleDelay;
     this.settle = 1;
-    this.onFrame({ pos: this.pos, settle: this.settle });
+    this.tilt = 1;
+    this.onFrame({ pos: this.pos, settle: this.settle, tilt: this.tilt });
   }
 
   step(delta: number) {
@@ -189,8 +193,18 @@ export class CrateEngine {
       : (goal > this.settle ? p.settleTime : p.settleTime * 0.5) / 1000;
     this.settle += (goal - this.settle) * (1 - Math.exp(-dt / Math.max(0.001, tau)));
     if (Math.abs(goal - this.settle) < 0.001) this.settle = goal;
+    // In the showcase the tilt eases from the resting pose to the skim lean across the whole move,
+    // reaching the skim lean just as the passing card turns edge-on (where B flips it over), then
+    // eases back: no quick tip at the start, no flip seen face-on, no snap upright at the end
+    if (this.soft) {
+      const off = Math.abs(this.pos - Math.round(this.pos)); // 0 on a card, 0.5 halfway
+      const t = Math.min(1, Math.max(0, off / 0.42));
+      this.tilt = 1 - t * t * (3 - 2 * t);
+    } else {
+      this.tilt = this.settle;
+    }
 
-    this.onFrame({ pos: this.pos, settle: this.settle });
+    this.onFrame({ pos: this.pos, settle: this.settle, tilt: this.tilt });
 
     // Drag and wheel get frames from kick() as input arrives; keep running only for what moves alone
     const settling = this.settle !== goal;

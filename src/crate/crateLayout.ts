@@ -148,7 +148,15 @@ function stackRank(d: number, cross: number) {
   return 1 - cross + ((d - cross) * cross) / (1 - cross);
 }
 
-export function poseCard(d: number, settle: number, p: CrateParams, u: number, style: CrateStyle = 'flip'): CardPose {
+export function poseCard(
+  d: number,
+  settle: number,
+  p: CrateParams,
+  u: number,
+  style: CrateStyle = 'flip',
+  /** Blend of rest (1) vs skim (0) tilt; defaults to settle */
+  tilt: number = settle
+): CardPose {
   const ad = Math.abs(d);
   if (ad > p.visibleRange + 0.5) {
     return { transform: '', zIndex: 0, opacity: 0, visible: false, focus: 0, backside: false, blur: 0 };
@@ -190,7 +198,7 @@ export function poseCard(d: number, settle: number, p: CrateParams, u: number, s
       if (restAngle > 0) restAngle -= 180;
     }
   }
-  const angle = skimAngle + (restAngle - skimAngle) * settle;
+  const angle = skimAngle + (restAngle - skimAngle) * tilt;
   const y =
     p.spreadY * Math.tanh(d / p.spreadFalloff) +
     p.gapSettled * settle * Math.tanh(d * 2) -
