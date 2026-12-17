@@ -42,6 +42,8 @@ export interface CrateParams {
   depthUp: number;
   /** Depth pushed back for cards below the centre (design px) */
   depthDown: number;
+  /** Front-only style: how far cards below the aim come toward the viewer (design px) */
+  frontNear: number;
   /** Lift of the centre card toward the viewer, always on (design px) */
   liftBase: number;
   /** Extra lift once settled (design px) */
@@ -82,6 +84,7 @@ export const DEFAULT_PARAMS: CrateParams = {
   spreadFalloff: 3.4,
   depthUp: 260,
   depthDown: 40,
+  frontNear: 160,
   liftBase: 40,
   liftSettled: 70,
   riseSettled: 14,
@@ -172,7 +175,9 @@ export function poseCard(d: number, settle: number, p: CrateParams, u: number, s
     p.gapSettled * settle * Math.tanh(d * 2) -
     p.riseSettled * settledFocus;
   const recede = 1 - Math.exp(-ad / 1.6);
-  const z = -(d < 0 ? p.depthUp : p.depthDown) * recede + p.liftBase * focus + p.liftSettled * settledFocus;
+  // Front-only: records below the aim are the ones nearer to you in the crate, so they come forward
+  const below = style === 'front' && d > 0 ? p.frontNear : -p.depthDown;
+  const z = (d < 0 ? -p.depthUp : below) * recede + p.liftBase * focus + p.liftSettled * settledFocus;
   const scale = 1 + p.zoomSettled * settledFocus;
 
   const transform =
@@ -182,7 +187,13 @@ export function poseCard(d: number, settle: number, p: CrateParams, u: number, s
 
   return {
     transform,
-    zIndex: 1000 - Math.round(ad * 20),
+    zIndex:
+      style === 'front'
+        ? // Nearer records overlap the ones behind while browsing; the aim card rises above them once settled
+          settledFocus > 0.35
+          ? 2000
+          : 1000 + Math.round(d * 20)
+        : 1000 - Math.round(ad * 20),
     opacity: Math.min(1, Math.max(0, (p.visibleRange + 0.5 - ad) / 1.5)),
     focus,
     visible: true,
