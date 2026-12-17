@@ -6,7 +6,7 @@ type Mode = 'idle' | 'drag' | 'wheel' | 'spring';
 const SOFT_STIFFNESS = 8;
 /** Showcase rise and sink of the front card (time constants, s) */
 const SOFT_RISE = 0.25;
-const SOFT_SINK = 0.2;
+const SOFT_SINK = 0.1;
 
 interface Sample {
   t: number;
@@ -178,7 +178,7 @@ export class CrateEngine {
     // Showcase: the front card rises as the stack nears a whole card and sinks as it leaves,
     // so rise and travel blend into one wave instead of waiting for the landing
     const goal = this.soft
-      ? Math.max(0, 1 - Math.abs(this.pos - Math.round(this.pos)) * 2.4)
+      ? Math.max(0, 1 - Math.abs(this.pos - Math.round(this.pos)) * 3.2)
       : resting
         ? 1
         : 0;

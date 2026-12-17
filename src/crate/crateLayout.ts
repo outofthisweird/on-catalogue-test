@@ -137,6 +137,17 @@ const smoothstep = (t: number) => {
   return x * x * (3 - 2 * x);
 };
 
+/**
+ * Distance used for overlap order (B/paper). A card leaving the aim downward keeps its place in
+ * front of the one arriving from above until it has tipped edge-on at `cross`, so the swap happens
+ * while it is only a thin line instead of popping the arriving card over it mid-move.
+ */
+function stackRank(d: number, cross: number) {
+  if (d <= 0) return -d;
+  if (d <= cross) return (d * (1 - cross)) / cross;
+  return 1 - cross + ((d - cross) * cross) / (1 - cross);
+}
+
 export function poseCard(d: number, settle: number, p: CrateParams, u: number, style: CrateStyle = 'flip'): CardPose {
   const ad = Math.abs(d);
   if (ad > p.visibleRange + 0.5) {
@@ -203,7 +214,7 @@ export function poseCard(d: number, settle: number, p: CrateParams, u: number, s
           settledFocus > 0.35
           ? 2000
           : 1000 + Math.round(d * 20)
-        : 1000 - Math.round(ad * 20),
+        : 1000 - Math.round(stackRank(d, cross) * 20),
     opacity: Math.min(1, Math.max(0, (p.visibleRange + 0.5 - ad) / 1.5)),
     focus,
     visible: true,
