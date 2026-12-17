@@ -23,6 +23,8 @@ import { holdPrefetch } from '../lib/bitmapStore';
 
 /** Cards are rasterised a bit larger than their box: the centre card is lifted and zoomed in 3D */
 const CARD_RASTER_BOOST = 1.2;
+/** Size of the soft-focus copy relative to the card: smaller = blurrier once stretched back up */
+const SOFT_SCALE = 0.07;
 
 const TAP_SLOP = 8;
 const TAP_MAX_MS = 350;
@@ -44,6 +46,7 @@ export const CrateApp: React.FC = () => {
   const styleRef = useRef(style);
   styleRef.current = style;
   const veilRefs = useRef<(HTMLDivElement | null)[]>([]);
+  const softRefs = useRef<(HTMLDivElement | null)[]>([]);
   const paramsRef = useRef<CrateParams>({ ...DEFAULT_PARAMS });
   const [params, setParams] = useState<CrateParams>(paramsRef.current);
   const [unit, setUnit] = useState(readUnit);
@@ -88,9 +91,9 @@ export const CrateApp: React.FC = () => {
       el.style.transform = pose.transform;
       el.style.zIndex = String(pose.zIndex);
       el.style.opacity = String(pose.opacity);
-      // Depth of field; written only when the step changes, since a new blur radius re-rasterises
-      const blur = pose.blur > 0 ? `blur(${pose.blur}px)` : 'none';
-      if (el.style.filter !== blur) el.style.filter = blur;
+      // Depth of field without a live CSS blur (which stalls WebKit): fade in a pre-blurred copy
+      const soft = softRefs.current[i];
+      if (soft) soft.style.opacity = pose.blur.toFixed(3);
       // Back of the paper: the print shows through, mirrored and washed out
       const veil = veilRefs.current[i];
       if (veil) veil.style.opacity = pose.backside ? '1' : '0';
@@ -366,6 +369,16 @@ export const CrateApp: React.FC = () => {
               width={cardW * CARD_RASTER_BOOST}
               height={cardH * CARD_RASTER_BOOST}
             />
+            {/* Pre-blurred copy: a tiny bitmap stretched to the card reads as out of focus */}
+            <div
+              ref={(el) => {
+                softRefs.current[i] = el;
+              }}
+              className="pointer-events-none absolute inset-0"
+              style={{ opacity: 0 }}
+            >
+              <BitmapCanvas src={item.photo.src} width={cardW * SOFT_SCALE} height={cardH * SOFT_SCALE} />
+            </div>
             <div
               ref={(el) => {
                 veilRefs.current[i] = el;

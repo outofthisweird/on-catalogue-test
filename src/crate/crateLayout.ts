@@ -44,9 +44,9 @@ export interface CrateParams {
   depthDown: number;
   /** Front-only style: share of the usual lean (lower = cards stand up more, showing more face) */
   frontLean: number;
-  /** Depth of field: blur per card away from the aim (design px; 0 = off) */
+  /** Depth of field: how much soft-focus each card away from the aim gets (0 = off) */
   dofBlur: number;
-  /** Depth of field: blur never goes past this (design px) */
+  /** Depth of field: the most soft-focus any card gets (0..1) */
   dofMax: number;
   /** Front-only style: how far cards below the aim come toward the viewer (design px) */
   frontNear: number;
@@ -92,8 +92,8 @@ export const DEFAULT_PARAMS: CrateParams = {
   depthDown: 40,
   frontNear: 160,
   frontLean: 0.78,
-  dofBlur: 1.6,
-  dofMax: 5,
+  dofBlur: 0.22,
+  dofMax: 0.55,
   liftBase: 40,
   liftSettled: 70,
   riseSettled: 14,
@@ -129,7 +129,7 @@ export interface CardPose {
   visible: boolean;
   /** The card has turned over and shows its back */
   backside: boolean;
-  /** Depth-of-field blur in CSS px, in 0.5 px steps so it only changes now and then */
+  /** Depth of field, 0..1: opacity of the card's pre-blurred copy laid over it */
   blur: number;
 }
 
@@ -209,7 +209,7 @@ export function poseCard(d: number, settle: number, p: CrateParams, u: number, s
     focus,
     visible: true,
     backside: angle < -90 || angle > 90,
-    // Sharp at the aim (and on the card being risen), softer the further a card is from it
-    blur: Math.round(Math.min(p.dofMax, p.dofBlur * Math.max(0, ad - 0.35)) * u * 2) / 2,
+    // Sharp at the aim, softer the further a card is from it
+    blur: Math.min(p.dofMax, p.dofBlur * Math.max(0, ad - 0.35)),
   };
 }
