@@ -18,6 +18,7 @@ import {
   type CrateStyle,
 } from './crateLayout';
 import { TunePanel } from './TunePanel';
+import { ProgressiveBlur } from './ProgressiveBlur';
 import { CrateViewer, type Rect } from './CrateViewer';
 import { BitmapCanvas } from '../components/BitmapCanvas';
 import { PinchZoomPreview, type PreviewSession } from '../components/PinchZoomPreview';
@@ -32,6 +33,10 @@ const CARD_RASTER_BOOST = 1.2;
 const BLUR_RASTER = 0.5;
 /** Blur layers are only kept for cards this close to the aim (they are never visible further out) */
 const BLUR_WINDOW = 8;
+/** Text and controls sit above every card and effect (cards go up to 2000; full screen is 5000) */
+const TEXT_Z = 4000;
+/** Depth of the soft-focus bands at the top and bottom of the stack (design px) */
+const STACK_BLUR_BAND = 220;
 
 const TAP_SLOP = 8;
 const TAP_MAX_MS = 350;
@@ -461,22 +466,26 @@ export const CrateApp: React.FC = () => {
         ))}
       </div>
 
+      {/* Soft focus toward the top and bottom of the stack (under the text, over the cards) */}
+      <ProgressiveBlur side="top" size={STACK_BLUR_BAND * u} radii={[1, 2, 4, 8, 14]} zIndex={TEXT_Z - 1} />
+      <ProgressiveBlur side="bottom" size={STACK_BLUR_BAND * u} radii={[1, 2, 4, 8, 14]} zIndex={TEXT_Z - 1} />
+
       {/* Header */}
       <div
         className="pointer-events-none absolute font-bold"
-        style={{ left: 24 * u, top: 22 * u, fontSize: 40 * u, lineHeight: 1, letterSpacing: '-0.01em' }}
+        style={{ left: 24 * u, top: 22 * u, fontSize: 40 * u, lineHeight: 1, letterSpacing: '-0.01em', zIndex: TEXT_Z }}
       >
         DREAM
       </div>
       <div
         className="pointer-events-none absolute font-bold"
-        style={{ right: 38 * u, top: 22 * u, fontSize: 40 * u, lineHeight: 1, letterSpacing: '-0.01em' }}
+        style={{ right: 38 * u, top: 22 * u, fontSize: 40 * u, lineHeight: 1, letterSpacing: '-0.01em', zIndex: TEXT_Z }}
       >
         ON
       </div>
 
       {/* Category index */}
-      <nav className="absolute" style={{ left: 24 * u, top: 398 * u }}>
+      <nav className="absolute" style={{ left: 24 * u, top: 398 * u, zIndex: TEXT_Z }}>
         {CRATE_CATEGORIES.map((cat) => {
           const isActive = cat.id === active.categoryId;
           return (
@@ -504,7 +513,7 @@ export const CrateApp: React.FC = () => {
       {/* Page number */}
       <div
         className="pointer-events-none absolute tabular-nums"
-        style={{ right: 38 * u, top: (params.centerY - 12) * u, fontSize: 19 * u, lineHeight: 1 }}
+        style={{ right: 38 * u, top: (params.centerY - 12) * u, fontSize: 19 * u, lineHeight: 1, zIndex: TEXT_Z }}
       >
         {formatPage(active.page)}
       </div>
@@ -536,7 +545,7 @@ export const CrateApp: React.FC = () => {
       {/* Style comparison switch */}
       <div
         className="absolute flex gap-1 rounded-full border border-black/10 bg-white/90 p-1 text-[11px] font-medium"
-        style={{ left: 18 * u, bottom: 18 * u, zIndex: 3000 }}
+        style={{ left: 18 * u, bottom: 18 * u, zIndex: TEXT_Z }}
         onPointerDown={(ev) => ev.stopPropagation()}
       >
         {CRATE_STYLES.map((s) => (

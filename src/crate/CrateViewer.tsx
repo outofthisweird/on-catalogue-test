@@ -5,6 +5,7 @@ import type { CutoutPhoto, QrCodeItem } from '../data/testBuildFolders';
 import { SHEET_DESIGN_H, SHEET_DESIGN_W } from '../lib/sheetLayout';
 import { devicePixels, holdPrefetch, setPrefetchWindow } from '../lib/bitmapStore';
 import { BitmapCanvas } from '../components/BitmapCanvas';
+import { ProgressiveBlur } from './ProgressiveBlur';
 import type { RectBox } from '../components/CutoutLightbox';
 import { CRATE_ITEMS, CRATE_CATEGORIES, GENDER_LABEL, crateOrder } from './crateItems';
 
@@ -339,8 +340,8 @@ export const CrateViewer: React.FC<CrateViewerProps> = ({
       {/* Background blur over the side strips where the neighbours peek in */}
       {fullRect.left > 0 && (
         <>
-          <ProgressiveBlur side="left" width={fullRect.left} visible={showNeighbours} />
-          <ProgressiveBlur side="right" width={fullRect.left} visible={showNeighbours} />
+          <ProgressiveBlur side="left" size={fullRect.left} visible={showNeighbours} />
+          <ProgressiveBlur side="right" size={fullRect.left} visible={showNeighbours} />
         </>
       )}
 
@@ -479,51 +480,6 @@ export const CrateViewer: React.FC<CrateViewerProps> = ({
           </motion.div>
         )}
       </AnimatePresence>
-    </motion.div>
-  );
-};
-
-/**
- * Background blur on one side strip, ramping up linearly from the spread's edge to the screen's:
- * stacked backdrop blurs of doubling radius, each masked to an overlapping band, so the focus falls
- * off smoothly instead of a single blur fading in over sharp pixels (which only looks hazy).
- */
-const ProgressiveBlur: React.FC<{ side: 'left' | 'right'; width: number; visible: boolean }> = ({
-  side,
-  width,
-  visible,
-}) => {
-  const radii = [1, 2, 4, 8, 16, 24];
-  const step = 100 / (radii.length + 1);
-  return (
-    <motion.div
-      aria-hidden
-      className="pointer-events-none absolute top-0 bottom-0"
-      style={{ [side]: 0, width }}
-      initial={{ opacity: 0 }}
-      animate={{ opacity: visible ? 1 : 0 }}
-      transition={{ duration: 0.2 }}
-    >
-      {radii.map((r, i) => {
-        // Bands run from the spread's edge (0%) out to the screen's edge (100%)
-        const dir = side === 'left' ? 'to left' : 'to right';
-        const a = i * step;
-        const mask = `linear-gradient(${dir}, transparent ${a}%, black ${a + step}%, black ${a + step * 2}%, transparent ${a + step * 3}%)`;
-        const last = i === radii.length - 1;
-        const lastMask = `linear-gradient(${dir}, transparent ${a}%, black ${a + step}%)`;
-        return (
-          <div
-            key={r}
-            className="absolute inset-0"
-            style={{
-              backdropFilter: `blur(${r}px)`,
-              WebkitBackdropFilter: `blur(${r}px)`,
-              maskImage: last ? lastMask : mask,
-              WebkitMaskImage: last ? lastMask : mask,
-            }}
-          />
-        );
-      })}
     </motion.div>
   );
 };
