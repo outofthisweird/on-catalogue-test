@@ -18,7 +18,8 @@ export const App: React.FC = () => {
   const query = typeof window !== 'undefined' ? new URLSearchParams(window.location.search) : null;
   const isLegacy = query?.get('legacy') === '1';
 
-  if (query?.get('view') === 'crate') {
+  // VITE_CRATE_SITE=1 builds the separate preview site, which opens straight on the crate
+  if (import.meta.env.VITE_CRATE_SITE === '1' || query?.get('view') === 'crate') {
     return (
       <Suspense fallback={null}>
         <CrateApp />

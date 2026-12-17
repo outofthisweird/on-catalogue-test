@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { AnimatePresence, animate, motion, useMotionValue, useTransform } from 'framer-motion';
-import { ArrowDownUp, ChevronLeft, ChevronRight, QrCode, X } from 'lucide-react';
+import { ArrowDownUp, Check, ChevronLeft, ChevronRight, ChevronUp, QrCode, X } from 'lucide-react';
 import type { CutoutPhoto, QrCodeItem } from '../data/testBuildFolders';
 import { SHEET_DESIGN_H, SHEET_DESIGN_W } from '../lib/sheetLayout';
 import { devicePixels, holdPrefetch, setPrefetchWindow } from '../lib/bitmapStore';
@@ -8,6 +8,7 @@ import { BitmapCanvas } from '../components/BitmapCanvas';
 import type { RectBox } from '../components/CutoutLightbox';
 import {
   CRATE_ITEMS,
+  CRATE_CATEGORIES,
   GENDER_LABEL,
   crateOrder,
 } from './crateItems';
@@ -87,6 +88,10 @@ export const CrateViewer: React.FC<CrateViewerProps> = ({
   positionRef.current = position;
   const orderRef = useRef(order);
   orderRef.current = order;
+  // Category picker above the category name in the bottom bar
+  const [menuOpen, setMenuOpen] = useState(false);
+  const menuOpenRef = useRef(menuOpen);
+  menuOpenRef.current = menuOpen;
   const blockedRef = useRef(blocked);
   blockedRef.current = blocked;
   const drag = useRef<DragState | null>(null);
@@ -121,9 +126,34 @@ export const CrateViewer: React.FC<CrateViewerProps> = ({
     [onIndexChange, pitch, x]
   );
 
+  // Jump straight to a category's first spread (in the current order); no slide across the pages between
+  const jumpToCategory = useCallback(
+    (categoryIndex: number) => {
+      setMenuOpen(false);
+      const target = orderRef.current.findIndex((i) => CRATE_ITEMS[i].categoryIndex === categoryIndex);
+      if (target < 0 || target === positionRef.current) return;
+      x.stop();
+      x.set(-target * pitch);
+      setPaging(false);
+      onIndexChange(orderRef.current[target]);
+    },
+    [onIndexChange, pitch, x]
+  );
+
+  useEffect(() => {
+    if (blocked) setMenuOpen(false);
+  }, [blocked]);
+
   useEffect(() => {
     const onKey = (ev: KeyboardEvent) => {
       if (blockedRef.current) return;
+      if (menuOpenRef.current) {
+        if (ev.key === 'Escape') {
+          setMenuOpen(false);
+          ev.preventDefault();
+        }
+        return;
+      }
       if (ev.key === 'ArrowRight' || ev.key === 'ArrowDown') goToPosition(positionRef.current + 1);
       else if (ev.key === 'ArrowLeft' || ev.key === 'ArrowUp') goToPosition(positionRef.current - 1);
       else if (ev.key === 'Escape' || ev.key === 'Enter' || ev.key === ' ') onClose();
@@ -156,6 +186,11 @@ export const CrateViewer: React.FC<CrateViewerProps> = ({
 
   const onPointerDown = (ev: React.PointerEvent<HTMLDivElement>) => {
     ev.stopPropagation();
+    // A tap anywhere outside the open category picker just closes it
+    if (menuOpenRef.current) {
+      setMenuOpen(false);
+      return;
+    }
     pointers.current.add(ev.pointerId);
     if (blocked) return;
     // A second finger means pinch-zoom: let it have the gesture
@@ -331,9 +366,61 @@ export const CrateViewer: React.FC<CrateViewerProps> = ({
               bottom: 'max(20px, calc(env(safe-area-inset-bottom, 0px) + 14px))',
             }}
           >
-            <span className="px-3 text-[11px] font-bold uppercase tracking-[0.12em] whitespace-nowrap">
-              {item.categoryName}
-            </span>
+            <AnimatePresence>
+              {menuOpen && (
+                <motion.div
+                  key="category-menu"
+                  role="listbox"
+                  aria-label="카테고리 선택"
+                  initial={{ opacity: 0, y: 8, scale: 0.96 }}
+                  animate={{ opacity: 1, y: 0, scale: 1 }}
+                  exit={{ opacity: 0, y: 6, scale: 0.96 }}
+                  transition={{ duration: 0.18, ease: [0.22, 1, 0.36, 1] }}
+                  style={{ transformOrigin: 'bottom left' }}
+                  className="absolute bottom-[calc(100%+10px)] left-0 flex min-w-[184px] flex-col gap-0.5 rounded-2xl bg-black p-1.5 text-white shadow-[0_14px_40px_rgba(0,0,0,0.28)]"
+                >
+                  {CRATE_CATEGORIES.map((category, categoryIndex) => {
+                    const selected = categoryIndex === item.categoryIndex;
+                    return (
+                      <button
+                        key={category.id}
+                        type="button"
+                        role="option"
+                        aria-selected={selected}
+                        onClick={() => jumpToCategory(categoryIndex)}
+                        className={`flex h-9 w-full items-center justify-between gap-3 rounded-xl px-3 text-left outline-none transition-colors ${
+                          selected ? 'bg-white text-black' : 'text-white/75 active:bg-white/15'
+                        }`}
+                      >
+                        <span className="text-[11px] font-semibold uppercase tracking-[0.12em] whitespace-nowrap">
+                          {category.name}
+                        </span>
+                        {selected && <Check className="h-3.5 w-3.5 shrink-0" />}
+                      </button>
+                    );
+                  })}
+                </motion.div>
+              )}
+            </AnimatePresence>
+            <button
+              type="button"
+              aria-haspopup="listbox"
+              aria-expanded={menuOpen}
+              aria-label={`카테고리 선택 (현재: ${item.categoryName})`}
+              onClick={() => setMenuOpen((open) => !open)}
+              className={`flex h-9 items-center gap-1.5 rounded-full pr-2.5 pl-3 outline-none transition-colors ${
+                menuOpen ? 'bg-white/15' : 'active:bg-white/15'
+              }`}
+            >
+              <span className="text-[11px] font-bold uppercase tracking-[0.12em] whitespace-nowrap">
+                {item.categoryName}
+              </span>
+              <ChevronUp
+                className={`h-3.5 w-3.5 shrink-0 text-white/60 transition-transform duration-200 ${
+                  menuOpen ? 'rotate-180 text-white/90' : ''
+                }`}
+              />
+            </button>
             <Divider />
             <HudButton label="이전 페이지" onClick={() => goToPosition(position - 1)} disabled={position === 0}>
               <ChevronLeft className="h-4 w-4" />

@@ -40,11 +40,12 @@ const readUnit = () => Math.min(window.innerWidth / DESIGN_W, window.innerHeight
  */
 export const CrateApp: React.FC = () => {
   const query = new URLSearchParams(window.location.search);
-  const showTune = query.get('tune') === '1';
-  // Stack style under comparison (A/B/C switch, bottom left); ?style=paper|front opens on one
+  // The tuning sliders are a development tool only; published builds never show them
+  const showTune = import.meta.env.DEV && query.get('tune') === '1';
+  // Stack style under comparison (B/C switch, bottom left); ?style=paper|front opens on one
   const [style, setStyle] = useState<CrateStyle>(() => {
     const fromUrl = query.get('style');
-    return CRATE_STYLES.some((s) => s.id === fromUrl) ? (fromUrl as CrateStyle) : 'flip';
+    return CRATE_STYLES.some((s) => s.id === fromUrl) ? (fromUrl as CrateStyle) : 'front';
   });
   const styleRef = useRef(style);
   styleRef.current = style;

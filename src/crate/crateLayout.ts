@@ -48,8 +48,6 @@ export interface CrateParams {
   dofBlur: number;
   /** Depth of field: highest blur level any card reaches (up to 3) */
   dofMax: number;
-  /** Front-only style: opacity lost per card below the aim (the nearer records fade away) */
-  frontFade: number;
   /** Front-only style: how far cards below the aim come toward the viewer (design px) */
   frontNear: number;
   /** Lift of the centre card toward the viewer, always on (design px) */
@@ -93,7 +91,6 @@ export const DEFAULT_PARAMS: CrateParams = {
   depthUp: 260,
   depthDown: 40,
   frontNear: 160,
-  frontFade: 0.22,
   frontLean: 0.78,
   dofBlur: 1,
   dofMax: 3,
@@ -118,7 +115,6 @@ export const DEFAULT_PARAMS: CrateParams = {
  */
 export type CrateStyle = 'flip' | 'paper' | 'front';
 export const CRATE_STYLES: { id: CrateStyle; label: string }[] = [
-  { id: 'flip', label: 'A 현행' },
   { id: 'paper', label: 'B 종이 비침' },
   { id: 'front', label: 'C 앞면만' },
 ];
@@ -208,9 +204,7 @@ export function poseCard(d: number, settle: number, p: CrateParams, u: number, s
           ? 2000
           : 1000 + Math.round(d * 20)
         : 1000 - Math.round(ad * 20),
-    opacity:
-      Math.min(1, Math.max(0, (p.visibleRange + 0.5 - ad) / 1.5)) *
-      (style === 'front' && d > 0 ? Math.max(0, 1 - p.frontFade * d) : 1),
+    opacity: Math.min(1, Math.max(0, (p.visibleRange + 0.5 - ad) / 1.5)),
     focus,
     visible: true,
     backside: angle < -90 || angle > 90,

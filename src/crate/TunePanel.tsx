@@ -28,7 +28,6 @@ const ROWS: Row[] = [
   { key: 'frontLean', label: 'C: 눕힘 비율', min: 0.3, max: 1.2, step: 0.02 },
   { key: 'dofBlur', label: '흐림 단계(장당)', min: 0, max: 3, step: 0.05 },
   { key: 'dofMax', label: '흐림 최대 단계', min: 0, max: 3, step: 0.1 },
-  { key: 'frontFade', label: 'C: 앞 카드 투명해짐(장당)', min: 0, max: 0.5, step: 0.01 },
   { key: 'frontNear', label: 'C: 아래 카드 앞으로', min: 0, max: 500, step: 10 },
   { key: 'liftBase', label: '중앙 기본 솟음', min: 0, max: 200, step: 2 },
   { key: 'liftSettled', label: '멈춤 솟음', min: 0, max: 300, step: 2 },
