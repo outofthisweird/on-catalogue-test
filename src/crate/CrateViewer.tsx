@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { animate, motion, useMotionValue } from 'framer-motion';
+import { animate, motion, useMotionValue, useTransform } from 'framer-motion';
 import { CRATE_ITEMS, formatPage } from './crateItems';
 
 export interface Rect {
@@ -24,7 +24,8 @@ const TAP_SLOP = 8;
 const PAGE_SPRING = { type: 'spring' as const, stiffness: 320, damping: 36, mass: 0.9 };
 
 /**
- * Full-screen spread. Swipe left/right (or arrow keys) to page through the crate; tap to close.
+ * Full-screen spread. Swipe left/right (or arrow keys) to page through the crate; tap or swipe
+ * up/down to go back to the stack.
  * Pages sit on one horizontal track at their absolute index, so changing page never needs the
  * track to be reset mid-animation.
  */
@@ -32,6 +33,9 @@ export const CrateViewer: React.FC<CrateViewerProps> = ({ index, originRect, ful
   const last = CRATE_ITEMS.length - 1;
   const pitch = fullRect.width + 48 * u;
   const x = useMotionValue(-index * pitch);
+  // Vertical pull-to-close: the spread follows the finger and shrinks a little
+  const y = useMotionValue(0);
+  const pullScale = useTransform(y, (v) => 1 - Math.min(1, Math.abs(v) / fullRect.height) * 0.18);
   // Neighbour pages only show while paging, so the open/close morph shows one card
   const [paging, setPaging] = useState(false);
   const indexRef = useRef(index);
@@ -87,7 +91,10 @@ export const CrateViewer: React.FC<CrateViewerProps> = ({ index, originRect, ful
       d.horizontal = Math.abs(dx) >= Math.abs(dy);
       if (d.horizontal) setPaging(true);
     }
-    if (!d.horizontal) return;
+    if (!d.horizontal) {
+      y.set(dy);
+      return;
+    }
     const now = performance.now();
     d.samples.push({ t: now, x: ev.clientX });
     while (d.samples.length > 2 && d.samples[0].t < now - 100) d.samples.shift();
@@ -107,7 +114,15 @@ export const CrateViewer: React.FC<CrateViewerProps> = ({ index, originRect, ful
       return;
     }
     if (!d.horizontal) {
-      settleTo(index);
+      // Swipe up or down: back to browsing the stack
+      const span = (performance.now() - d.t) / 1000;
+      const flick = span > 0 && Math.abs(dy) > 40 * u && Math.abs(dy) / span > 600;
+      if (Math.abs(dy) > fullRect.height * 0.12 || flick) {
+        animate(y, 0, PAGE_SPRING);
+        onClose();
+      } else {
+        animate(y, 0, PAGE_SPRING);
+      }
       return;
     }
     const first = d.samples[0];
@@ -147,6 +162,7 @@ export const CrateViewer: React.FC<CrateViewerProps> = ({ index, originRect, ful
         exit="closed"
         transition={{ type: 'spring', stiffness: 260, damping: 30, mass: 0.9 }}
       >
+        <motion.div className="absolute inset-0" style={{ y, scale: pullScale }}>
         <motion.div className="absolute inset-0" style={{ x }}>
           {pages.map((i) => (
             <div
@@ -163,6 +179,7 @@ export const CrateViewer: React.FC<CrateViewerProps> = ({ index, originRect, ful
               </span>
             </div>
           ))}
+        </motion.div>
         </motion.div>
       </motion.div>
     </motion.div>
