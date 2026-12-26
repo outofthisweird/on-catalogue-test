@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { DEFAULT_PARAMS, DESIGN_H, DESIGN_W } from '../crate/crateLayout';
 import { playPop, playTick, unlockTick } from '../crate/tickSound';
 import { SOCK_CATEGORIES, swatchBackground, type SockProduct, type SockVariant } from './sockCatalog';
@@ -52,8 +52,14 @@ const shortestLoopDelta = (idx: number, pos: number, n: number) => {
   let d = (idx - pos) % n;
   if (d > n / 2) d -= n;
   if (d < -n / 2) d += n;
-  if (n === 2 && Math.abs(Math.abs(d) - 1) < 1e-6) d = 1;
   return d;
+};
+
+/** Categories with exactly 2 products (e.g. Tennis A, B) double into 4 arc slots [A, B, A, B]
+ *  so the visible arc always shows a balanced 3-up symmetrical trio: B-A-B <-> A-B-A. */
+const getArcSlotCount = (catIdx: number) => {
+  const n = SOCK_CATEGORIES[catIdx].products.length;
+  return n === 2 ? 4 : n;
 };
 
 interface SockSpriteDef {
@@ -63,7 +69,10 @@ interface SockSpriteDef {
   variantIdx: number;
   slotIdx: number;
   totalInRing: number;
-  isPrimary: boolean;
+  /** Whether this sprite appears as a product hero on the curved arc */
+  isArcHero: boolean;
+  /** Slot index along the arc loop (0..arcSlotCount-1); -1 for non-hero sprites */
+  arcSlotIdx: number;
   product: SockProduct;
   variant: SockVariant;
 }
@@ -93,6 +102,7 @@ export const SocksTab: React.FC<SocksTabProps> = ({ onReturnToCrate }) => {
     const totals: number[] = [];
     SOCK_CATEGORIES.forEach((cat, catIdx) => {
       const repeats = RING_REPEAT_COUNTS[cat.ringIndex] || 1;
+      const isTwoProdCat = cat.products.length === 2;
       const base: { product: SockProduct; prodIdx: number; variant: SockVariant; variantIdx: number }[] = [];
       cat.products.forEach((product, prodIdx) => {
         product.variants.forEach((variant, variantIdx) => {
@@ -105,6 +115,9 @@ export const SocksTab: React.FC<SocksTabProps> = ({ onReturnToCrate }) => {
       for (let rep = 0; rep < repeats; rep += 1) {
         for (const item of base) {
           const slotIdx = slot++;
+          // For 2-product categories (Tennis), use rep 0 and rep 1 variant-0 copies as 4 arc slots [A, B, A, B]
+          const isArcHero = item.variantIdx === 0 && (rep === 0 || (isTwoProdCat && rep === 1));
+          const arcSlotIdx = isArcHero ? item.prodIdx + rep * cat.products.length : -1;
           list.push({
             key: `${cat.id}-${item.product.id}-${item.variant.sku}-${rep}`,
             catIdx,
@@ -112,7 +125,8 @@ export const SocksTab: React.FC<SocksTabProps> = ({ onReturnToCrate }) => {
             variantIdx: item.variantIdx,
             slotIdx,
             totalInRing,
-            isPrimary: rep === 0 && item.variantIdx === 0,
+            isArcHero,
+            arcSlotIdx,
             product: item.product,
             variant: item.variant,
           });
@@ -129,6 +143,8 @@ export const SocksTab: React.FC<SocksTabProps> = ({ onReturnToCrate }) => {
     zoomTarget: 1,
     activeCatIdx: 0,
     hoveredCatIdx: -1,
+    // Smooth per-category overview hover opacity (replaces CSS opacity transition that caused mount flash)
+    catHoverOpacity: SOCK_CATEGORIES.map(() => 1),
     ringAngles: SOCK_CATEGORIES.map((c) => RING_BASE_ANGLES[c.ringIndex] || 0),
     arcPos: 0,
     arcTarget: 0,
@@ -167,19 +183,22 @@ export const SocksTab: React.FC<SocksTabProps> = ({ onReturnToCrate }) => {
 
   const dragSuppressClickRef = useRef(false);
 
-  // Sync primary sock image src directly on its DOM node for instant color switches
+  // Sync every arc-hero copy of a product so duplicated 2-item arc slots (e.g. Tennis A-B-A) stay consistent
   const setPrimaryProductImage = useCallback(
     (catIdx: number, productId: string, variantIdx: number) => {
       const cat = SOCK_CATEGORIES[catIdx];
       const prod = cat?.products.find((p) => p.id === productId);
       if (!prod) return;
       const v = prod.variants[variantIdx] || prod.variants[0];
-      const idx = sprites.findIndex((s) => s.catIdx === catIdx && s.isPrimary && s.product.id === productId);
-      if (idx === -1) return;
-      const img = sockImgRefs.current[idx];
-      if (img && img.getAttribute('src') !== v.image) {
-        img.src = v.image;
-        img.alt = `${prod.name} — ${v.color}`;
+      for (let i = 0; i < sprites.length; i += 1) {
+        const sp = sprites[i];
+        if (sp.catIdx === catIdx && sp.isArcHero && sp.product.id === productId) {
+          const img = sockImgRefs.current[i];
+          if (img && img.getAttribute('src') !== v.image) {
+            img.src = v.image;
+            img.alt = `${prod.name} — ${v.color}`;
+          }
+        }
       }
     },
     [sprites]
@@ -197,16 +216,16 @@ export const SocksTab: React.FC<SocksTabProps> = ({ onReturnToCrate }) => {
   );
 
   const updateSnappedProduct = useCallback(
-    (rawIdx: number, playSound: boolean) => {
+    (rawArcSlot: number, playSound: boolean) => {
       const s = simRef.current;
       const cat = SOCK_CATEGORIES[s.activeCatIdx];
-      const safe = wrap(Math.round(rawIdx), cat.products.length);
-      if (safe !== s.snappedProdIdx) {
-        s.snappedProdIdx = safe;
+      const prodIdx = wrap(Math.round(rawArcSlot), cat.products.length);
+      if (prodIdx !== s.snappedProdIdx) {
+        s.snappedProdIdx = prodIdx;
         if (playSound) playTick(false);
-        const prod = cat.products[safe];
+        const prod = cat.products[prodIdx];
         setPrimaryProductImage(s.activeCatIdx, prod.id, 0);
-        setSnappedProdIdx(safe);
+        setSnappedProdIdx(prodIdx);
         setSelectedVariantIdx(0);
         setFlippedVariantIdx(-1);
       }
@@ -339,6 +358,143 @@ export const SocksTab: React.FC<SocksTabProps> = ({ onReturnToCrate }) => {
     }
   }, []);
 
+  // Synchronous scene renderer — called once in useLayoutEffect before first paint (zero flash!) and every rAF
+  const applySceneFrame = useCallback(() => {
+    const s = simRef.current;
+    renderDial(s.dialShown);
+
+    const vw = window.innerWidth;
+    const vh = window.innerHeight;
+    const minDim = Math.min(vw, vh);
+    const quarterSpan = Math.min(vw * 1.05, vh * 1.24);
+    const stageCx = vw * CENTER_X_RATIO;
+    const stageCy = vh * 1.06;
+
+    const z = s.zoom;
+    const zEase = smoothstep(0, 1, z);
+    const activeCat = SOCK_CATEGORIES[s.activeCatIdx];
+    const activeRingIdx = activeCat.ringIndex;
+    const arcSlotCount = getArcSlotCount(s.activeCatIdx);
+    const isTwoProdTriplet = activeCat.products.length === 2;
+
+    const arcCenterX = vw * 0.5;
+    const arcTopY = vh * 0.485;
+    const arcRadius = Math.max(vw * 0.88, vh * 1.18, 860);
+    const arcStepAngle = Math.min(0.32, Math.max(0.22, (Math.min(vw, 1380) * 0.235) / arcRadius));
+
+    const centerSockPx = Math.min(350, vh * 0.41, vw * 0.52);
+    const centerScale = centerSockPx / 240;
+
+    const hitBand = Math.max(72, quarterSpan * 0.28);
+    SOCK_CATEGORIES.forEach((cat, catIdx) => {
+      const hit = hitCircleRefs.current[catIdx];
+      if (!hit) return;
+      const baseR = quarterSpan * RING_RADIUS_FRACS[cat.ringIndex];
+      hit.setAttribute('cx', stageCx.toFixed(1));
+      hit.setAttribute('cy', stageCy.toFixed(1));
+      hit.setAttribute('r', baseR.toFixed(1));
+      hit.setAttribute('stroke-width', hitBand.toFixed(1));
+    });
+
+    for (let i = 0; i < sprites.length; i += 1) {
+      const el = sockBtnRefs.current[i];
+      if (!el) continue;
+      const sp = sprites[i];
+      const cat = SOCK_CATEGORIES[sp.catIdx];
+      const baseR = quarterSpan * RING_RADIUS_FRACS[cat.ringIndex];
+
+      const orbitAngle = s.ringAngles[sp.catIdx] + (sp.slotIdx * Math.PI * 2) / sp.totalInRing;
+      const ovX = stageCx + Math.sin(orbitAngle) * baseR;
+      const ovY = stageCy - Math.cos(orbitAngle) * baseR;
+      const ovScale = (minDim * RING_SOCK_SCALES[cat.ringIndex]) / 240;
+      const radialRotDeg = (orbitAngle * 180) / Math.PI;
+      const ovHoverOpacity = s.catHoverOpacity[sp.catIdx];
+
+      if (sp.catIdx !== s.activeCatIdx) {
+        const isInner = cat.ringIndex < activeRingIdx;
+        const exitR = baseR * lerp(1, isInner ? 0.35 : 1.75, zEase);
+        const x = stageCx + Math.sin(orbitAngle) * exitR;
+        const y = stageCy - Math.cos(orbitAngle) * exitR;
+        const sc = ovScale * lerp(1, isInner ? 0.55 : 1.35, zEase);
+        const op = (1 - smoothstep(0.0, 0.42, z)) * ovHoverOpacity;
+
+        el.style.transform = `translate3d(${x.toFixed(1)}px, ${y.toFixed(1)}px, 0) rotate(${radialRotDeg.toFixed(2)}deg) scale(${sc.toFixed(4)})`;
+        el.style.opacity = op.toFixed(3);
+        el.style.zIndex = String(5 + cat.ringIndex);
+        el.style.pointerEvents = op < 0.05 ? 'none' : 'auto';
+        el.tabIndex = s.mode === 'overview' ? 0 : -1;
+        continue;
+      }
+
+      // Active category: map to arc slot (2-product categories use 4 slots [A, B, A, B] for symmetric B-A-B / A-B-A)
+      const slotForArc = sp.isArcHero ? sp.arcSlotIdx : sp.prodIdx;
+      const d = shortestLoopDelta(slotForArc, s.arcPos, arcSlotCount);
+      const absD = Math.abs(d);
+      const thetaArc = d * arcStepAngle;
+
+      const arcX = arcCenterX + Math.sin(thetaArc) * arcRadius;
+      const arcY = arcTopY + (1 - Math.cos(thetaArc)) * arcRadius * 1.15;
+
+      let arcScale: number;
+      if (absD <= 1) {
+        arcScale = lerp(centerScale, centerScale * 0.55, smoothstep(0, 1, absD));
+      } else if (absD <= 2) {
+        arcScale = lerp(centerScale * 0.55, centerScale * 0.43, smoothstep(1, 2, absD));
+      } else {
+        arcScale = centerScale * 0.34;
+      }
+
+      const arcYAdjusted = arcY + Math.min(absD, 1.4) * centerSockPx * 0.04;
+      const arcRotDeg = ((thetaArc * 180) / Math.PI) * 0.38;
+
+      if (!sp.isArcHero) {
+        const x = lerp(ovX, arcX, zEase);
+        const y = lerp(ovY, arcYAdjusted, zEase);
+        const sc = lerp(ovScale, arcScale * 0.72, zEase);
+        const rot = lerpAngleDeg(radialRotDeg, arcRotDeg, zEase);
+        const op = (1 - smoothstep(0.0, 0.42, z)) * ovHoverOpacity;
+
+        el.style.transform = `translate3d(${x.toFixed(1)}px, ${y.toFixed(1)}px, 0) rotate(${rot.toFixed(2)}deg) scale(${sc.toFixed(4)})`;
+        el.style.opacity = op.toFixed(3);
+        el.style.zIndex = String(Math.round(18 - absD * 3));
+        el.style.pointerEvents = op < 0.05 ? 'none' : 'auto';
+        el.tabIndex = s.mode === 'overview' ? 0 : -1;
+        continue;
+      }
+
+      let arcOpacity = 1;
+      if (isTwoProdTriplet) {
+        // Keep exactly 3 visible socks (B-A-B / A-B-A); hide the 4th opposite-side copy cleanly
+        if (absD > 1.35) {
+          arcOpacity = 1 - smoothstep(1.35, 1.85, absD);
+        } else if (absD > 0.6) {
+          arcOpacity = lerp(1, 0.9, smoothstep(0.6, 1.2, absD));
+        }
+      } else if (absD > 2.35) {
+        arcOpacity = 1 - smoothstep(2.35, 3.1, absD);
+      } else if (absD > 0.6) {
+        arcOpacity = lerp(1, 0.88, smoothstep(0.6, 2.0, absD));
+      }
+
+      const x = lerp(ovX, arcX, zEase);
+      const y = lerp(ovY, arcYAdjusted, zEase);
+      const sc = lerp(ovScale, arcScale, zEase);
+      const rot = lerpAngleDeg(radialRotDeg, arcRotDeg, zEase);
+      const op = lerp(ovHoverOpacity, arcOpacity, zEase);
+
+      el.style.transform = `translate3d(${x.toFixed(1)}px, ${y.toFixed(1)}px, 0) rotate(${rot.toFixed(2)}deg) scale(${sc.toFixed(4)})`;
+      el.style.opacity = op.toFixed(3);
+      el.style.zIndex = String(Math.round(30 - absD * 5));
+      el.style.pointerEvents = op < 0.05 ? 'none' : 'auto';
+      el.tabIndex = op < 0.15 ? -1 : 0;
+    }
+  }, [renderDial, sprites]);
+
+  // Paint initial Running arc frame synchronously before browser paints (eliminates any bottom-right flash)
+  useLayoutEffect(() => {
+    applySceneFrame();
+  }, [applySceneFrame]);
+
   // Main animation loop (zoom morph, calm overview drift, arc easing, dial easing + notch ticks)
   useEffect(() => {
     const onResize = () => {
@@ -367,7 +523,15 @@ export const SocksTab: React.FC<SocksTabProps> = ({ onReturnToCrate }) => {
       s.zoom += (s.zoomTarget - s.zoom) * (1 - Math.exp(-zoomRate * dt));
       if (Math.abs(s.zoom - s.zoomTarget) < 0.0008) s.zoom = s.zoomTarget;
 
-      // 2. Calm clockwise drift in overview
+      // 2. Smooth overview hover dimming
+      const hasOverviewHover = s.mode === 'overview' && s.hoveredCatIdx !== -1;
+      const hoverAlpha = 1 - Math.exp(-12 * dt);
+      for (let i = 0; i < CAT_COUNT; i += 1) {
+        const targetOp = hasOverviewHover && s.hoveredCatIdx !== i ? 0.28 : 1;
+        s.catHoverOpacity[i] += (targetOp - s.catHoverOpacity[i]) * hoverAlpha;
+      }
+
+      // 3. Calm clockwise drift in overview
       const orbitFactor = 1 - smoothstep(0, 0.45, s.zoom);
       if (!s.reducedMotion && orbitFactor > 0.001) {
         SOCK_CATEGORIES.forEach((cat, i) => {
@@ -377,14 +541,14 @@ export const SocksTab: React.FC<SocksTabProps> = ({ onReturnToCrate }) => {
         });
       }
 
-      // 3. Arc carousel easing
+      // 4. Arc carousel easing
       if (!s.arcDragging) {
         const arcRate = s.reducedMotion ? 24 : 11.5;
         s.arcPos += (s.arcTarget - s.arcPos) * (1 - Math.exp(-arcRate * dt));
         if (Math.abs(s.arcPos - s.arcTarget) < 0.0005) s.arcPos = s.arcTarget;
       }
 
-      // 4. Category dial easing & detent notch tick (exact CrateApp feel)
+      // 5. Category dial easing & detent notch tick (exact CrateApp feel)
       if (s.dialGesture) {
         s.dialShown = s.dialTarget;
       } else {
@@ -396,127 +560,8 @@ export const SocksTab: React.FC<SocksTabProps> = ({ onReturnToCrate }) => {
         playTick(true);
       }
       s.dialNotch = notch;
-      renderDial(s.dialShown);
 
-      // 5. Render sprites and invisible overview ring hit targets
-      const vw = window.innerWidth;
-      const vh = window.innerHeight;
-      const minDim = Math.min(vw, vh);
-      const quarterSpan = Math.min(vw * 1.05, vh * 1.24);
-      const stageCx = vw * CENTER_X_RATIO;
-      const stageCy = vh * 1.06;
-
-      const z = s.zoom;
-      const zEase = smoothstep(0, 1, z);
-      const activeCat = SOCK_CATEGORIES[s.activeCatIdx];
-      const activeRingIdx = activeCat.ringIndex;
-
-      const arcCenterX = vw * 0.5;
-      const arcTopY = vh * 0.485;
-      const arcRadius = Math.max(vw * 0.88, vh * 1.18, 860);
-      const arcStepAngle = Math.min(0.32, Math.max(0.22, (Math.min(vw, 1380) * 0.235) / arcRadius));
-
-      const centerSockPx = Math.min(350, vh * 0.41, vw * 0.52);
-      const centerScale = centerSockPx / 240;
-
-      const hitBand = Math.max(72, quarterSpan * 0.28);
-      SOCK_CATEGORIES.forEach((cat, catIdx) => {
-        const hit = hitCircleRefs.current[catIdx];
-        if (!hit) return;
-        const baseR = quarterSpan * RING_RADIUS_FRACS[cat.ringIndex];
-        hit.setAttribute('cx', stageCx.toFixed(1));
-        hit.setAttribute('cy', stageCy.toFixed(1));
-        hit.setAttribute('r', baseR.toFixed(1));
-        hit.setAttribute('stroke-width', hitBand.toFixed(1));
-      });
-
-      const hasOverviewHover = s.mode === 'overview' && s.hoveredCatIdx !== -1;
-
-      for (let i = 0; i < sprites.length; i += 1) {
-        const el = sockBtnRefs.current[i];
-        if (!el) continue;
-        const sp = sprites[i];
-        const cat = SOCK_CATEGORIES[sp.catIdx];
-        const baseR = quarterSpan * RING_RADIUS_FRACS[cat.ringIndex];
-
-        const orbitAngle = s.ringAngles[sp.catIdx] + (sp.slotIdx * Math.PI * 2) / sp.totalInRing;
-        const ovX = stageCx + Math.sin(orbitAngle) * baseR;
-        const ovY = stageCy - Math.cos(orbitAngle) * baseR;
-        const ovScale = (minDim * RING_SOCK_SCALES[cat.ringIndex]) / 240;
-        const radialRotDeg = (orbitAngle * 180) / Math.PI;
-        const ovHoverOpacity = hasOverviewHover && s.hoveredCatIdx !== sp.catIdx ? 0.28 : 1;
-
-        if (sp.catIdx !== s.activeCatIdx) {
-          const isInner = cat.ringIndex < activeRingIdx;
-          const exitR = baseR * lerp(1, isInner ? 0.35 : 1.75, zEase);
-          const x = stageCx + Math.sin(orbitAngle) * exitR;
-          const y = stageCy - Math.cos(orbitAngle) * exitR;
-          const sc = ovScale * lerp(1, isInner ? 0.55 : 1.35, zEase);
-          const op = (1 - smoothstep(0.0, 0.42, z)) * ovHoverOpacity;
-
-          el.style.transform = `translate3d(${x.toFixed(1)}px, ${y.toFixed(1)}px, 0) rotate(${radialRotDeg.toFixed(2)}deg) scale(${sc.toFixed(4)})`;
-          el.style.opacity = op.toFixed(3);
-          el.style.zIndex = String(5 + cat.ringIndex);
-          el.style.pointerEvents = op < 0.05 ? 'none' : 'auto';
-          el.tabIndex = s.mode === 'overview' ? 0 : -1;
-          continue;
-        }
-
-        const nProd = cat.products.length;
-        const d = shortestLoopDelta(sp.prodIdx, s.arcPos, nProd);
-        const absD = Math.abs(d);
-        const thetaArc = d * arcStepAngle;
-
-        const arcX = arcCenterX + Math.sin(thetaArc) * arcRadius;
-        const arcY = arcTopY + (1 - Math.cos(thetaArc)) * arcRadius * 1.15;
-
-        let arcScale: number;
-        if (absD <= 1) {
-          arcScale = lerp(centerScale, centerScale * 0.55, smoothstep(0, 1, absD));
-        } else if (absD <= 2) {
-          arcScale = lerp(centerScale * 0.55, centerScale * 0.43, smoothstep(1, 2, absD));
-        } else {
-          arcScale = centerScale * 0.34;
-        }
-
-        const arcYAdjusted = arcY + Math.min(absD, 1.4) * centerSockPx * 0.04;
-        const arcRotDeg = ((thetaArc * 180) / Math.PI) * 0.38;
-
-        if (!sp.isPrimary) {
-          const x = lerp(ovX, arcX, zEase);
-          const y = lerp(ovY, arcYAdjusted, zEase);
-          const sc = lerp(ovScale, arcScale * 0.72, zEase);
-          const rot = lerpAngleDeg(radialRotDeg, arcRotDeg, zEase);
-          const op = (1 - smoothstep(0.0, 0.42, z)) * ovHoverOpacity;
-
-          el.style.transform = `translate3d(${x.toFixed(1)}px, ${y.toFixed(1)}px, 0) rotate(${rot.toFixed(2)}deg) scale(${sc.toFixed(4)})`;
-          el.style.opacity = op.toFixed(3);
-          el.style.zIndex = String(Math.round(18 - absD * 3));
-          el.style.pointerEvents = op < 0.05 ? 'none' : 'auto';
-          el.tabIndex = s.mode === 'overview' ? 0 : -1;
-          continue;
-        }
-
-        let arcOpacity = 1;
-        if (absD > 2.35) {
-          arcOpacity = 1 - smoothstep(2.35, 3.1, absD);
-        } else if (absD > 0.6) {
-          arcOpacity = lerp(1, 0.88, smoothstep(0.6, 2.0, absD));
-        }
-
-        const x = lerp(ovX, arcX, zEase);
-        const y = lerp(ovY, arcYAdjusted, zEase);
-        const sc = lerp(ovScale, arcScale, zEase);
-        const rot = lerpAngleDeg(radialRotDeg, arcRotDeg, zEase);
-        const op = lerp(ovHoverOpacity, arcOpacity, zEase);
-
-        el.style.transform = `translate3d(${x.toFixed(1)}px, ${y.toFixed(1)}px, 0) rotate(${rot.toFixed(2)}deg) scale(${sc.toFixed(4)})`;
-        el.style.opacity = op.toFixed(3);
-        el.style.zIndex = String(Math.round(30 - absD * 5));
-        el.style.pointerEvents = op < 0.05 ? 'none' : 'auto';
-        el.tabIndex = op < 0.15 ? -1 : 0;
-      }
-
+      applySceneFrame();
       rafId = requestAnimationFrame(frame);
     };
 
@@ -526,7 +571,7 @@ export const SocksTab: React.FC<SocksTabProps> = ({ onReturnToCrate }) => {
       window.removeEventListener('resize', onResize);
       mq.removeEventListener('change', onMq);
     };
-  }, [renderDial, sprites]);
+  }, [applySceneFrame]);
 
   // Keyboard navigation
   useEffect(() => {
@@ -802,7 +847,7 @@ export const SocksTab: React.FC<SocksTabProps> = ({ onReturnToCrate }) => {
         ))}
       </svg>
 
-      {/* Unified sock sprite layer */}
+      {/* Unified sock sprite layer (starts opacity: 0 until synchronous useLayoutEffect positions it — zero flash) */}
       <div className="pointer-events-none absolute inset-0" style={{ zIndex: 10 }}>
         {sprites.map((sp, i) => (
           <button
@@ -819,8 +864,9 @@ export const SocksTab: React.FC<SocksTabProps> = ({ onReturnToCrate }) => {
               height: 240,
               marginLeft: -120,
               marginTop: -120,
+              opacity: 0,
+              pointerEvents: 'none',
               cursor: 'pointer',
-              transition: 'opacity 240ms ease',
             }}
             onPointerEnter={() => {
               if (simRef.current.mode === 'overview') simRef.current.hoveredCatIdx = sp.catIdx;
@@ -837,14 +883,13 @@ export const SocksTab: React.FC<SocksTabProps> = ({ onReturnToCrate }) => {
               const s = simRef.current;
               if (s.mode === 'overview') {
                 enterCategory(sp.catIdx, sp.prodIdx);
-              } else if (s.activeCatIdx === sp.catIdx && sp.isPrimary) {
-                const n = SOCK_CATEGORIES[sp.catIdx].products.length;
-                const currentIdx = wrap(Math.round(s.arcTarget), n);
-                if (sp.prodIdx !== currentIdx) {
-                  const delta = shortestLoopDelta(sp.prodIdx, s.arcTarget, n);
+              } else if (s.activeCatIdx === sp.catIdx && sp.isArcHero) {
+                const slotCount = getArcSlotCount(sp.catIdx);
+                const delta = shortestLoopDelta(sp.arcSlotIdx, s.arcTarget, slotCount);
+                if (Math.abs(delta) > 0.1) {
                   s.arcTarget += delta;
                   s.arcVelocity = 0;
-                  updateSnappedProduct(sp.prodIdx, true);
+                  updateSnappedProduct(s.arcTarget, true);
                 }
               }
             }}
@@ -1026,7 +1071,7 @@ export const SocksTab: React.FC<SocksTabProps> = ({ onReturnToCrate }) => {
         ))}
       </nav>
 
-      {/* Bottom-right return icon (same corner slot as the sock icon on the main page) */}
+      {/* Bottom-right solid black return button — high contrast & matches visual weight of the main sock icon */}
       <button
         type="button"
         data-tab-return=""
@@ -1037,19 +1082,19 @@ export const SocksTab: React.FC<SocksTabProps> = ({ onReturnToCrate }) => {
           playPop();
           onReturnToCrate();
         }}
-        className="absolute flex items-center justify-center rounded-full border border-black/15 bg-white/90 text-black cursor-pointer transition-transform duration-150 hover:scale-105 active:scale-95"
+        className="absolute flex items-center justify-center rounded-full bg-[#0c0c0d] text-white cursor-pointer transition-transform duration-150 hover:scale-105 active:scale-95"
         style={{
           right: 34 * unit,
           bottom: 28 * unit,
-          width: Math.max(44, 52 * unit),
-          height: Math.max(44, 52 * unit),
+          width: Math.max(46, 54 * unit),
+          height: Math.max(46, 54 * unit),
           zIndex: TEXT_Z,
         }}
       >
         <svg aria-hidden="true" width={22 * unit} height={22 * unit} viewBox="0 0 24 24" fill="none">
-          <rect x="4" y="6" width="16" height="11" rx="1.5" stroke="currentColor" strokeWidth="1.5" />
-          <path d="M6.5 19.5H17.5" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" opacity="0.55" />
-          <path d="M8.5 3.5H15.5" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" opacity="0.55" />
+          <rect x="4" y="6.5" width="16" height="10.5" rx="1.5" stroke="currentColor" strokeWidth="1.65" />
+          <path d="M6.5 19.8H17.5" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" opacity="0.72" />
+          <path d="M8.5 3.7H15.5" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" opacity="0.72" />
         </svg>
       </button>
     </div>
