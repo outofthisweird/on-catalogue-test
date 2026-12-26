@@ -27,6 +27,7 @@ import type { CutoutPhoto, QrCodeItem } from '../data/testBuildFolders';
 import { holdPrefetch, warmDisplayBytes } from '../lib/bitmapStore';
 import { registerServiceWorker } from '../lib/registerServiceWorker';
 import { playPop, playTick, unlockTick } from './tickSound';
+import { SOCK_TAB_ICON_SRC } from '../socks/sockCatalog';
 
 /** Cards are rasterised a bit larger than their box: the centre card is lifted and zoomed in 3D */
 const CARD_RASTER_BOOST = 1.2;
@@ -122,11 +123,15 @@ const TAP_MAX_MS = 350;
 
 const readUnit = () => Math.min(window.innerWidth / DESIGN_W, window.innerHeight / DESIGN_H);
 
+interface CrateAppProps {
+  onOpenSocks?: () => void;
+}
+
 /**
  * Step-1 prototype of the "record crate" lookbook: grey placeholder cards only, to tune how
  * flipping through the stack feels before real spreads go in.
  */
-export const CrateApp: React.FC = () => {
+export const CrateApp: React.FC<CrateAppProps> = ({ onOpenSocks }) => {
   const query = new URLSearchParams(window.location.search);
   // The tuning sliders are a development tool only; published builds never show them
   const showTune = import.meta.env.DEV && query.get('tune') === '1';
@@ -912,6 +917,40 @@ export const CrateApp: React.FC = () => {
       >
         {formatPage(active.page)}
       </div>
+
+      {/* Bottom-right single sock cutout icon -> switches to the Socks tab */}
+      {onOpenSocks && (
+        <button
+          type="button"
+          data-socks-entry=""
+          aria-label="양말 컬렉션 보기"
+          onPointerDown={(ev) => {
+            ev.stopPropagation();
+            unlockTick();
+          }}
+          onClick={(ev) => {
+            ev.stopPropagation();
+            unlockTick();
+            playPop();
+            onOpenSocks();
+          }}
+          className="absolute border-0 bg-transparent p-0 outline-none cursor-pointer transition-transform duration-150 hover:scale-[1.08] hover:-rotate-2 active:scale-95"
+          style={{
+            right: 34 * u,
+            bottom: 24 * u,
+            height: 76 * u,
+            zIndex: TEXT_Z,
+            WebkitTapHighlightColor: 'transparent',
+          }}
+        >
+          <img
+            src={SOCK_TAB_ICON_SRC}
+            alt="On Socks"
+            draggable={false}
+            className="pointer-events-none block h-full w-auto object-contain select-none"
+          />
+        </button>
+      )}
 
       {/* Full screen (placeholder for now; step 4 swaps in pinch-zoom, cutouts and QR) */}
       <AnimatePresence custom={closeRect ?? openRect} onExitComplete={onOverlayGone}>
