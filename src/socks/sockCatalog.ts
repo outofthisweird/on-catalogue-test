@@ -9,6 +9,7 @@ export interface SockProduct {
   id: string;
   name: string;
   cut: 'High' | 'Mid' | 'Low';
+  priceKRW: number;
   variants: SockVariant[];
 }
 
@@ -61,48 +62,56 @@ export const SOCK_CATEGORIES: SockCategory[] = [
         id: '2UF1001',
         name: 'Elite Run Sock High',
         cut: 'High',
+        priceKRW: 49000,
         variants: [variant('2UF10010924', 'White | Ivory'), variant('2UF10010553', 'Black')],
       },
       {
         id: '2UF1043',
         name: 'Elite Run Sock Mid',
         cut: 'Mid',
+        priceKRW: 45000,
         variants: [variant('2UF10430924', 'White | Ivory'), variant('2UF10430553', 'Black')],
       },
       {
         id: '2UG3024',
         name: 'Elite Run Sock High Hyper',
         cut: 'High',
+        priceKRW: 59000,
         variants: [variant('2UG30242929', 'White | Lime')],
       },
       {
         id: '2UF1004',
         name: 'Performance Run Sock High',
         cut: 'High',
+        priceKRW: 39000,
         variants: [variant('2UF10040813', 'White | Glacier'), variant('2UF10040106', 'Black | Eclipse')],
       },
       {
         id: '2UF1005',
         name: 'Performance Run Sock Mid',
         cut: 'Mid',
+        priceKRW: 35000,
         variants: [variant('2UF10050813', 'White | Glacier'), variant('2UF10050106', 'Black | Eclipse')],
       },
       {
         id: '2UF1006',
         name: 'Performance Run Sock Low',
         cut: 'Low',
+        priceKRW: 29000,
         variants: [variant('2UF10064947', 'Foxglove | Mallow'), variant('2UF10060106', 'Black | Eclipse')],
       },
       {
         id: '2UG1005',
         name: 'Core Run Sock High 2P',
         cut: 'High',
+        priceKRW: 55000,
         variants: [variant('2UG10050069', 'White'), variant('2UG10050553', 'Black')],
       },
       {
         id: '2UF1007',
         name: 'Core Run Sock Mid 2P',
         cut: 'Mid',
+        priceKRW: 49000,
         variants: [
           variant('2UF10070069', 'White'),
           variant('2UF10074947', 'Foxglove | Mallow'),
@@ -120,6 +129,7 @@ export const SOCK_CATEGORIES: SockCategory[] = [
         id: '2UF1031',
         name: 'Logo Sock High 3P',
         cut: 'High',
+        priceKRW: 39000,
         variants: [
           variant('2UF10310069', 'White'),
           variant('2UF10311732', 'Heather Gray'),
@@ -132,6 +142,7 @@ export const SOCK_CATEGORIES: SockCategory[] = [
         id: '2UF1052',
         name: 'Logo Sock Mid 3P',
         cut: 'Mid',
+        priceKRW: 39000,
         variants: [
           variant('2UF10520069', 'White'),
           variant('2UF10525057', 'Brook | Storm'),
@@ -142,12 +153,14 @@ export const SOCK_CATEGORIES: SockCategory[] = [
         id: '2UF1013',
         name: 'Liquid Logo Sock High 2P',
         cut: 'High',
+        priceKRW: 39000,
         variants: [variant('2UF10130849', 'Ivory | Flame'), variant('2UF10134554', 'Zinc | Linen')],
       },
       {
         id: '2UG3041',
         name: 'Logo Sock High 3P',
         cut: 'High',
+        priceKRW: 49000,
         variants: [variant('2UG30416206', 'Latte | Zinea')],
       },
     ],
@@ -161,18 +174,21 @@ export const SOCK_CATEGORIES: SockCategory[] = [
         id: '2UF3021',
         name: 'Trail Sock High 2P',
         cut: 'High',
+        priceKRW: 55000,
         variants: [variant('2UF30214225', 'Black | Sphinx')],
       },
       {
         id: '2UE3066',
         name: 'Merino Ultra Sock',
         cut: 'Mid',
+        priceKRW: 49000,
         variants: [variant('2UE30660553', 'Black')],
       },
       {
         id: '2UG3069',
         name: 'Merino Sock SHG',
         cut: 'High',
+        priceKRW: 49000,
         variants: [variant('2UG30690553', 'Black')],
       },
     ],
@@ -186,12 +202,14 @@ export const SOCK_CATEGORIES: SockCategory[] = [
         id: '2UF1035',
         name: 'Court Sock Mid',
         cut: 'Mid',
+        priceKRW: 45000,
         variants: [variant('2UF10355294', 'White | Neem'), variant('2UF10355295', 'Cassis | White')],
       },
       {
         id: '2UF1009',
         name: 'Court Sock High',
         cut: 'High',
+        priceKRW: 49000,
         variants: [variant('2UF10095295', 'Cassis | White')],
       },
     ],

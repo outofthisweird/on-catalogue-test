@@ -908,14 +908,14 @@ export const SocksTab: React.FC<SocksTabProps> = ({ onReturnToCrate }) => {
         ))}
       </div>
 
-      {/* Focused product title & colorway header (arc mode) */}
+      {/* Focused product title, colorway & price header — true horizontal center (no double -50% translate) */}
       <div
-        className="pointer-events-none absolute left-1/2 -translate-x-1/2 text-center transition-all duration-300"
+        className="pointer-events-none absolute inset-x-0 text-center transition-all duration-300"
         style={{
-          top: Math.max(90, 138 * unit),
+          top: Math.max(84, 128 * unit),
           zIndex: 25,
           opacity: mode === 'arc' ? 1 : 0,
-          transform: mode === 'arc' ? 'translate(-50%, 0)' : 'translate(-50%, 8px)',
+          transform: mode === 'arc' ? 'translateY(0)' : 'translateY(8px)',
         }}
         aria-hidden={mode !== 'arc'}
       >
@@ -927,9 +927,15 @@ export const SocksTab: React.FC<SocksTabProps> = ({ onReturnToCrate }) => {
         </h2>
         <p
           className="mt-1 font-normal text-[#3a3a3e]"
-          style={{ fontSize: Math.max(13, 15 * unit), letterSpacing: '-0.01em' }}
+          style={{ fontSize: Math.max(13, 15 * unit), letterSpacing: '-0.01em', lineHeight: 1.3 }}
         >
           {activeVariant.color}
+        </p>
+        <p
+          className="mt-0.5 font-normal tabular-nums text-[#6e6e73]"
+          style={{ fontSize: Math.max(12, 13.5 * unit), letterSpacing: '0.01em', lineHeight: 1.3 }}
+        >
+          ₩{activeProduct.priceKRW.toLocaleString('ko-KR')}
         </p>
       </div>
 
