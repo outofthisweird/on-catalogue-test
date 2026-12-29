@@ -65,11 +65,11 @@ const shortestLoopDelta = (idx: number, pos: number, n: number) => {
   return d;
 };
 
-/** Categories with exactly 2 products (e.g. Tennis A, B) double into 4 arc slots [A, B, A, B]
- *  so the visible arc always shows a balanced 3-up symmetrical trio: B-A-B <-> A-B-A. */
+/** Categories with 2 or 4 products double their arc slots ([A,B,A,B] or [A,B,C,D,A,B,C,D])
+ *  so the 5-up visible arc (-2..+2) stays completely full and symmetric with zero empty side slots. */
 const getArcSlotCount = (catIdx: number) => {
   const n = SOCK_CATEGORIES[catIdx].products.length;
-  return n === 2 ? 4 : n;
+  return n === 2 || n === 4 ? n * 2 : n;
 };
 
 interface SockSpriteDef {
@@ -82,6 +82,9 @@ interface SockSpriteDef {
   totalInRing: number;
   /** Whether this sprite appears as a product hero on the curved arc */
   isArcHero: boolean;
+  /** Duplicate hero copy used only in arc mode so 4-product categories fill all 5 visible slots
+   *  without overcrowding their concentric ring in overview/screensaver mode */
+  isArcOnly: boolean;
   /** Slot index along the arc loop (0..arcSlotCount-1); -1 for non-hero sprites */
   arcSlotIdx: number;
   product: SockProduct;
@@ -142,11 +145,10 @@ export const SocksTab: React.FC<SocksTabProps> = ({ onReturnToCrate }) => {
       for (let rep = 0; rep < repeats; rep += 1) {
         for (const item of base) {
           const slotIdx = slot++;
-          const isTwoProdCat = SOCK_CATEGORIES[item.catIdx].products.length === 2;
-          const isArcHero = item.variantIdx === 0 && (rep === 0 || (isTwoProdCat && rep === 1));
-          const arcSlotIdx = isArcHero
-            ? item.prodIdx + rep * SOCK_CATEGORIES[item.catIdx].products.length
-            : -1;
+          const prodCount = SOCK_CATEGORIES[item.catIdx].products.length;
+          const needsDoubleArc = prodCount === 2 || prodCount === 4;
+          const isArcHero = item.variantIdx === 0 && (rep === 0 || (needsDoubleArc && rep === 1));
+          const arcSlotIdx = isArcHero ? item.prodIdx + rep * prodCount : -1;
           list.push({
             key: `${r}-${item.product.id}-${item.variant.sku}-${rep}`,
             catIdx: item.catIdx,
@@ -156,10 +158,29 @@ export const SocksTab: React.FC<SocksTabProps> = ({ onReturnToCrate }) => {
             slotIdx,
             totalInRing,
             isArcHero,
+            isArcOnly: false,
             arcSlotIdx,
             product: item.product,
             variant: item.variant,
           });
+          // When a 2- or 4-product category has repeats === 1 on its overview ring (e.g. ALL DAY's 12-sock ring),
+          // add an arc-only 2nd hero copy so the arc has 8 full slots while keeping the screensaver ring uncrowded.
+          if (item.variantIdx === 0 && rep === 0 && needsDoubleArc && repeats === 1) {
+            list.push({
+              key: `${r}-${item.product.id}-${item.variant.sku}-arc2`,
+              catIdx: item.catIdx,
+              ringIndex: r,
+              prodIdx: item.prodIdx,
+              variantIdx: item.variantIdx,
+              slotIdx,
+              totalInRing,
+              isArcHero: true,
+              isArcOnly: true,
+              arcSlotIdx: item.prodIdx + prodCount,
+              product: item.product,
+              variant: item.variant,
+            });
+          }
         }
       }
     }
@@ -354,7 +375,7 @@ export const SocksTab: React.FC<SocksTabProps> = ({ onReturnToCrate }) => {
       let bestProdIdx = 0;
       let bestDist = Infinity;
       for (const sp of sprites) {
-        if (sp.ringIndex !== ringIdx) continue;
+        if (sp.ringIndex !== ringIdx || sp.isArcOnly) continue;
         const a = normalizeAngle(baseAngle + (sp.slotIdx * Math.PI * 2) / total - quarterMid);
         const dist = Math.abs(a);
         if (dist < bestDist) {
@@ -446,7 +467,7 @@ export const SocksTab: React.FC<SocksTabProps> = ({ onReturnToCrate }) => {
       const ovY = stageCy - Math.cos(orbitAngle) * baseR;
       const ovScale = (minDim * RING_SOCK_SCALES[sp.ringIndex]) / 240;
       const radialRotDeg = (orbitAngle * 180) / Math.PI;
-      const ovHoverOpacity = s.catHoverOpacity[sp.catIdx];
+      const ovHoverOpacity = sp.isArcOnly ? 0 : s.catHoverOpacity[sp.catIdx];
 
       if (sp.catIdx !== s.activeCatIdx) {
         const isInner = sp.ringIndex < activeMinRing;
@@ -460,11 +481,11 @@ export const SocksTab: React.FC<SocksTabProps> = ({ onReturnToCrate }) => {
         el.style.opacity = op.toFixed(3);
         el.style.zIndex = String(5 + sp.ringIndex);
         el.style.pointerEvents = op < 0.05 ? 'none' : 'auto';
-        el.tabIndex = s.mode === 'overview' ? 0 : -1;
+        el.tabIndex = s.mode === 'overview' && !sp.isArcOnly ? 0 : -1;
         continue;
       }
 
-      // Active category: map to arc slot (2-product categories use 4 slots [A, B, A, B] for symmetric B-A-B / A-B-A)
+      // Active category: map to arc slot (2- or 4-product categories double their slots for symmetric fill)
       const slotForArc = sp.isArcHero ? sp.arcSlotIdx : sp.prodIdx;
       const d = shortestLoopDelta(slotForArc, s.arcPos, arcSlotCount);
       const absD = Math.abs(d);
@@ -479,7 +500,7 @@ export const SocksTab: React.FC<SocksTabProps> = ({ onReturnToCrate }) => {
       } else if (absD <= 2) {
         arcScale = lerp(centerScale * 0.55, centerScale * 0.43, smoothstep(1, 2, absD));
       } else {
-        arcScale = centerScale * 0.34;
+        arcScale = lerp(centerScale * 0.43, centerScale * 0.34, smoothstep(2, 3, absD));
       }
 
       const arcYAdjusted = arcY + Math.min(absD, 1.4) * centerSockPx * 0.04;
@@ -504,12 +525,12 @@ export const SocksTab: React.FC<SocksTabProps> = ({ onReturnToCrate }) => {
       if (isTwoProdTriplet) {
         // Keep exactly 3 visible socks (B-A-B / A-B-A); hide the 4th opposite-side copy cleanly
         if (absD > 1.35) {
-          arcOpacity = 1 - smoothstep(1.35, 1.85, absD);
+          arcOpacity = lerp(0.9, 0, smoothstep(1.35, 1.85, absD));
         } else if (absD > 0.6) {
           arcOpacity = lerp(1, 0.9, smoothstep(0.6, 1.2, absD));
         }
       } else if (absD > 2.35) {
-        arcOpacity = 1 - smoothstep(2.35, 3.1, absD);
+        arcOpacity = lerp(0.88, 0, smoothstep(2.35, 3.1, absD));
       } else if (absD > 0.6) {
         arcOpacity = lerp(1, 0.88, smoothstep(0.6, 2.0, absD));
       }
