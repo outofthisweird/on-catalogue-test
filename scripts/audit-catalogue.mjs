@@ -21,13 +21,14 @@ const rootDir = fileURLToPath(new URL('..', import.meta.url));
 const publicDir = path.join(rootDir, 'public');
 const assetsDir = path.join(publicDir, 'assets');
 const dataFile = path.join(rootDir, 'src/data/testBuildFolders.ts');
+const sockDataFile = path.join(rootDir, 'src/socks/sockCatalog.ts');
 
 const MAX_BYTES = 5 * 1024 * 1024;
 const SPREAD_W = 4320;
 const SPREAD_H = 3072;
 const QR_W = 450;
 const QR_H = 522;
-const NON_SPREAD_DIRS = new Set(['cutouts', 'qr', 'folders', 'display']);
+const NON_SPREAD_DIRS = new Set(['cutouts', 'qr', 'folders', 'display', 'socks']);
 const SKIP_SCAN_DIRS = new Set(['display', 'folders']);
 
 const args = new Set(process.argv.slice(2));
@@ -44,12 +45,23 @@ const sh = (cmd) => {
   }
 };
 
-// 1. Parse referenced asset paths from testBuildFolders.ts
+// 1. Parse referenced asset paths from testBuildFolders.ts and sockCatalog.ts
 const source = await readFile(dataFile, 'utf8');
 const refRegex = /assetUrl\(['"]([^'"]+)['"]\)/g;
 const referenced = new Set();
 for (const match of source.matchAll(refRegex)) {
   referenced.add(match[1].replace(/^\/+/, ''));
+}
+try {
+  const sockSource = await readFile(sockDataFile, 'utf8');
+  for (const match of sockSource.matchAll(/variant\(\s*['"]([0-9A-Z]+)['"]/g)) {
+    referenced.add(`assets/socks/${match[1]}.png`);
+  }
+  if (sockSource.includes('sock-tab-icon.png')) {
+    referenced.add('assets/socks/sock-tab-icon.png');
+  }
+} catch {
+  // sockCatalog.ts optional
 }
 
 const errors = [];

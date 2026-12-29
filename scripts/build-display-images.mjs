@@ -24,7 +24,7 @@ const BLUR_PADS = BLUR_SIGMAS.map((sigma) => Math.ceil(sigma * 3));
 const BLUR_EDGE = 1;
 /** Outline strength per level: the lightest blur keeps the line most concentrated, so it gets the faintest */
 const BLUR_EDGE_ALPHAS = [0.025, 0.05, 0.06];
-const NON_SPREAD_DIRS = new Set(['cutouts', 'qr', 'folders', 'display']);
+const NON_SPREAD_DIRS = new Set(['cutouts', 'qr', 'folders', 'display', 'socks']);
 
 const assetsDir = fileURLToPath(new URL('../public/assets/', import.meta.url));
 const displayDir = path.join(assetsDir, 'display');

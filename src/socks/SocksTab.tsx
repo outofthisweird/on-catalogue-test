@@ -1,33 +1,43 @@
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { DEFAULT_PARAMS, DESIGN_H, DESIGN_W } from '../crate/crateLayout';
 import { playPop, playTick, unlockTick } from '../crate/tickSound';
-import { SOCK_CATEGORIES, swatchBackground, type SockProduct, type SockVariant } from './sockCatalog';
+import {
+  SOCK_CATEGORIES,
+  SOCK_RING_COUNT,
+  swatchBackground,
+  type SockProduct,
+  type SockVariant,
+} from './sockCatalog';
 import { getQrSvgData } from './sockQr';
 
 /** Same header & category dial geometry as CrateApp so switching tabs feels seamless */
 const TEXT_Z = 4000;
-const DIAL_REACH = 2;
+/** 3 categories (RUNNING / ALL DAY / TENNIS): show 1 above + active + 1 below so no label repeats */
+const DIAL_REACH = 1;
 const DIAL_ROW = 46;
 const DIAL_CENTRE_GAP = 12;
 const DIAL_FONT = 19;
 const DIAL_FONT_ACTIVE = 34;
 const DIAL_SMALL = DIAL_FONT / DIAL_FONT_ACTIVE;
 const DIAL_POOL = DIAL_REACH * 2 + 3;
-const DIAL_HIT = 150;
+const DIAL_HIT = 130;
 const DIAL_EASE_S = 0.07;
 const DIAL_FLICK = 0.12;
 const DIAL_MAX_SPIN = 2;
 const DIAL_WHEEL_PER_ROW = 90;
 const TAP_SLOP = 8;
+/** Return automatically to the concentric screensaver after 60s without input (matches CrateApp) */
+const IDLE_MS = 60_000;
 
 const CAT_COUNT = SOCK_CATEGORIES.length;
 
-// Concentric overview specs (91% horizontal center, sparse inner rings repeated for balanced density)
-const RING_RADIUS_FRACS = [0.28, 0.60, 0.92, 1.24];
-const RING_SOCK_SCALES = [0.180, 0.196, 0.212, 0.228];
-const RING_REPEAT_COUNTS = [2, 3, 1, 1];
-const RING_BASE_ANGLES = [-Math.PI * 0.15, -Math.PI * 0.08, -Math.PI * 0.05, 0];
-const RING_ORBIT_SPEEDS = [0.019, 0.016, 0.013, 0.010];
+// 5 concentric overview/screensaver rings (91% horizontal center):
+// ring 0 = TENNIS, ring 1 = ALL DAY, ring 2 = RUNNING 3순위, ring 3 = RUNNING 2순위, ring 4 = RUNNING 1순위
+const RING_RADIUS_FRACS = [0.24, 0.46, 0.68, 0.90, 1.12];
+const RING_SOCK_SCALES = [0.160, 0.172, 0.184, 0.196, 0.208];
+const RING_REPEAT_COUNTS = [3, 1, 2, 2, 5];
+const RING_BASE_ANGLES = [-Math.PI * 0.18, -Math.PI * 0.11, -Math.PI * 0.06, -Math.PI * 0.03, 0];
+const RING_ORBIT_SPEEDS = [0.020, 0.017, 0.014, 0.012, 0.010];
 const CENTER_X_RATIO = 0.91;
 
 const readUnit = () => Math.min(window.innerWidth / DESIGN_W, window.innerHeight / DESIGN_H);
@@ -65,6 +75,7 @@ const getArcSlotCount = (catIdx: number) => {
 interface SockSpriteDef {
   key: string;
   catIdx: number;
+  ringIndex: number;
   prodIdx: number;
   variantIdx: number;
   slotIdx: number;
@@ -96,31 +107,50 @@ export const SocksTab: React.FC<SocksTabProps> = ({ onReturnToCrate }) => {
   const sockImgRefs = useRef<(HTMLImageElement | null)[]>([]);
   const hitCircleRefs = useRef<(SVGCircleElement | null)[]>([]);
 
-  // Flatten all ring sprites once (33 base colorways + repeated inner rings for balanced overview)
-  const { sprites, catVariantTotals } = useMemo(() => {
+  // Flatten all ring sprites grouped by concentric ringIndex (Running 1/2/3 each get their own ring)
+  const { sprites, ringTotals, ringCatIdx, catMinRing } = useMemo(() => {
     const list: SockSpriteDef[] = [];
-    const totals: number[] = [];
+    const totals = new Array<number>(SOCK_RING_COUNT).fill(0);
+    const catByRing = new Array<number>(SOCK_RING_COUNT).fill(0);
+    const minRingByCat = SOCK_CATEGORIES.map(() => Infinity);
+
+    const ringBuckets: {
+      catIdx: number;
+      product: SockProduct;
+      prodIdx: number;
+      variant: SockVariant;
+      variantIdx: number;
+    }[][] = Array.from({ length: SOCK_RING_COUNT }, () => []);
+
     SOCK_CATEGORIES.forEach((cat, catIdx) => {
-      const repeats = RING_REPEAT_COUNTS[cat.ringIndex] || 1;
-      const isTwoProdCat = cat.products.length === 2;
-      const base: { product: SockProduct; prodIdx: number; variant: SockVariant; variantIdx: number }[] = [];
       cat.products.forEach((product, prodIdx) => {
+        const r = product.ringIndex;
+        catByRing[r] = catIdx;
+        if (r < minRingByCat[catIdx]) minRingByCat[catIdx] = r;
         product.variants.forEach((variant, variantIdx) => {
-          base.push({ product, prodIdx, variant, variantIdx });
+          ringBuckets[r].push({ catIdx, product, prodIdx, variant, variantIdx });
         });
       });
+    });
+
+    for (let r = 0; r < SOCK_RING_COUNT; r += 1) {
+      const base = ringBuckets[r];
+      const repeats = RING_REPEAT_COUNTS[r] || 1;
       const totalInRing = base.length * repeats;
-      totals[catIdx] = totalInRing;
+      totals[r] = totalInRing;
       let slot = 0;
       for (let rep = 0; rep < repeats; rep += 1) {
         for (const item of base) {
           const slotIdx = slot++;
-          // For 2-product categories (Tennis), use rep 0 and rep 1 variant-0 copies as 4 arc slots [A, B, A, B]
+          const isTwoProdCat = SOCK_CATEGORIES[item.catIdx].products.length === 2;
           const isArcHero = item.variantIdx === 0 && (rep === 0 || (isTwoProdCat && rep === 1));
-          const arcSlotIdx = isArcHero ? item.prodIdx + rep * cat.products.length : -1;
+          const arcSlotIdx = isArcHero
+            ? item.prodIdx + rep * SOCK_CATEGORIES[item.catIdx].products.length
+            : -1;
           list.push({
-            key: `${cat.id}-${item.product.id}-${item.variant.sku}-${rep}`,
-            catIdx,
+            key: `${r}-${item.product.id}-${item.variant.sku}-${rep}`,
+            catIdx: item.catIdx,
+            ringIndex: r,
             prodIdx: item.prodIdx,
             variantIdx: item.variantIdx,
             slotIdx,
@@ -132,8 +162,14 @@ export const SocksTab: React.FC<SocksTabProps> = ({ onReturnToCrate }) => {
           });
         }
       }
-    });
-    return { sprites: list, catVariantTotals: totals };
+    }
+
+    return {
+      sprites: list,
+      ringTotals: totals,
+      ringCatIdx: catByRing,
+      catMinRing: minRingByCat,
+    };
   }, []);
 
   // Mutable animation state (driven at display refresh rate without React churn)
@@ -145,7 +181,7 @@ export const SocksTab: React.FC<SocksTabProps> = ({ onReturnToCrate }) => {
     hoveredCatIdx: -1,
     // Smooth per-category overview hover opacity (replaces CSS opacity transition that caused mount flash)
     catHoverOpacity: SOCK_CATEGORIES.map(() => 1),
-    ringAngles: SOCK_CATEGORIES.map((c) => RING_BASE_ANGLES[c.ringIndex] || 0),
+    ringAngles: Array.from({ length: SOCK_RING_COUNT }, (_, r) => RING_BASE_ANGLES[r] || 0),
     arcPos: 0,
     arcTarget: 0,
     arcVelocity: 0,
@@ -264,17 +300,20 @@ export const SocksTab: React.FC<SocksTabProps> = ({ onReturnToCrate }) => {
     [resetCategoryPrimaryImages]
   );
 
-  const exitToOverview = useCallback(() => {
-    const s = simRef.current;
-    if (s.mode === 'overview') return;
-    resetCategoryPrimaryImages(s.activeCatIdx);
-    s.mode = 'overview';
-    s.zoomTarget = 0;
-    s.arcVelocity = 0;
-    setMode('overview');
-    setFlippedVariantIdx(-1);
-    playTick(false);
-  }, [resetCategoryPrimaryImages]);
+  const exitToOverview = useCallback(
+    (silent = false) => {
+      const s = simRef.current;
+      if (s.mode === 'overview') return;
+      resetCategoryPrimaryImages(s.activeCatIdx);
+      s.mode = 'overview';
+      s.zoomTarget = 0;
+      s.arcVelocity = 0;
+      setMode('overview');
+      setFlippedVariantIdx(-1);
+      if (!silent) playTick(false);
+    },
+    [resetCategoryPrimaryImages]
+  );
 
   const landDial = useCallback(
     (notch: number) => {
@@ -307,15 +346,15 @@ export const SocksTab: React.FC<SocksTabProps> = ({ onReturnToCrate }) => {
   );
 
   const pickClosestQuarterProduct = useCallback(
-    (catIdx: number) => {
+    (ringIdx: number) => {
       const s = simRef.current;
-      const baseAngle = s.ringAngles[catIdx];
-      const total = catVariantTotals[catIdx] || 1;
+      const baseAngle = s.ringAngles[ringIdx];
+      const total = ringTotals[ringIdx] || 1;
       const quarterMid = -Math.PI * 0.25;
       let bestProdIdx = 0;
       let bestDist = Infinity;
       for (const sp of sprites) {
-        if (sp.catIdx !== catIdx) continue;
+        if (sp.ringIndex !== ringIdx) continue;
         const a = normalizeAngle(baseAngle + (sp.slotIdx * Math.PI * 2) / total - quarterMid);
         const dist = Math.abs(a);
         if (dist < bestDist) {
@@ -325,7 +364,7 @@ export const SocksTab: React.FC<SocksTabProps> = ({ onReturnToCrate }) => {
       }
       return bestProdIdx;
     },
-    [catVariantTotals, sprites]
+    [ringTotals, sprites]
   );
 
   // Render the left-center category dial identically to CrateApp.tsx
@@ -373,7 +412,7 @@ export const SocksTab: React.FC<SocksTabProps> = ({ onReturnToCrate }) => {
     const z = s.zoom;
     const zEase = smoothstep(0, 1, z);
     const activeCat = SOCK_CATEGORIES[s.activeCatIdx];
-    const activeRingIdx = activeCat.ringIndex;
+    const activeMinRing = catMinRing[s.activeCatIdx];
     const arcSlotCount = getArcSlotCount(s.activeCatIdx);
     const isTwoProdTriplet = activeCat.products.length === 2;
 
@@ -385,33 +424,32 @@ export const SocksTab: React.FC<SocksTabProps> = ({ onReturnToCrate }) => {
     const centerSockPx = Math.min(350, vh * 0.41, vw * 0.52);
     const centerScale = centerSockPx / 240;
 
-    const hitBand = Math.max(72, quarterSpan * 0.28);
-    SOCK_CATEGORIES.forEach((cat, catIdx) => {
-      const hit = hitCircleRefs.current[catIdx];
-      if (!hit) return;
-      const baseR = quarterSpan * RING_RADIUS_FRACS[cat.ringIndex];
+    const hitBand = Math.max(58, quarterSpan * 0.20);
+    for (let r = 0; r < SOCK_RING_COUNT; r += 1) {
+      const hit = hitCircleRefs.current[r];
+      if (!hit) continue;
+      const baseR = quarterSpan * RING_RADIUS_FRACS[r];
       hit.setAttribute('cx', stageCx.toFixed(1));
       hit.setAttribute('cy', stageCy.toFixed(1));
       hit.setAttribute('r', baseR.toFixed(1));
       hit.setAttribute('stroke-width', hitBand.toFixed(1));
-    });
+    }
 
     for (let i = 0; i < sprites.length; i += 1) {
       const el = sockBtnRefs.current[i];
       if (!el) continue;
       const sp = sprites[i];
-      const cat = SOCK_CATEGORIES[sp.catIdx];
-      const baseR = quarterSpan * RING_RADIUS_FRACS[cat.ringIndex];
+      const baseR = quarterSpan * RING_RADIUS_FRACS[sp.ringIndex];
 
-      const orbitAngle = s.ringAngles[sp.catIdx] + (sp.slotIdx * Math.PI * 2) / sp.totalInRing;
+      const orbitAngle = s.ringAngles[sp.ringIndex] + (sp.slotIdx * Math.PI * 2) / sp.totalInRing;
       const ovX = stageCx + Math.sin(orbitAngle) * baseR;
       const ovY = stageCy - Math.cos(orbitAngle) * baseR;
-      const ovScale = (minDim * RING_SOCK_SCALES[cat.ringIndex]) / 240;
+      const ovScale = (minDim * RING_SOCK_SCALES[sp.ringIndex]) / 240;
       const radialRotDeg = (orbitAngle * 180) / Math.PI;
       const ovHoverOpacity = s.catHoverOpacity[sp.catIdx];
 
       if (sp.catIdx !== s.activeCatIdx) {
-        const isInner = cat.ringIndex < activeRingIdx;
+        const isInner = sp.ringIndex < activeMinRing;
         const exitR = baseR * lerp(1, isInner ? 0.35 : 1.75, zEase);
         const x = stageCx + Math.sin(orbitAngle) * exitR;
         const y = stageCy - Math.cos(orbitAngle) * exitR;
@@ -420,7 +458,7 @@ export const SocksTab: React.FC<SocksTabProps> = ({ onReturnToCrate }) => {
 
         el.style.transform = `translate3d(${x.toFixed(1)}px, ${y.toFixed(1)}px, 0) rotate(${radialRotDeg.toFixed(2)}deg) scale(${sc.toFixed(4)})`;
         el.style.opacity = op.toFixed(3);
-        el.style.zIndex = String(5 + cat.ringIndex);
+        el.style.zIndex = String(5 + sp.ringIndex);
         el.style.pointerEvents = op < 0.05 ? 'none' : 'auto';
         el.tabIndex = s.mode === 'overview' ? 0 : -1;
         continue;
@@ -488,7 +526,7 @@ export const SocksTab: React.FC<SocksTabProps> = ({ onReturnToCrate }) => {
       el.style.pointerEvents = op < 0.05 ? 'none' : 'auto';
       el.tabIndex = op < 0.15 ? -1 : 0;
     }
-  }, [renderDial, sprites]);
+  }, [catMinRing, renderDial, sprites]);
 
   // Paint initial Running arc frame synchronously before browser paints (eliminates any bottom-right flash)
   useLayoutEffect(() => {
@@ -531,14 +569,14 @@ export const SocksTab: React.FC<SocksTabProps> = ({ onReturnToCrate }) => {
         s.catHoverOpacity[i] += (targetOp - s.catHoverOpacity[i]) * hoverAlpha;
       }
 
-      // 3. Calm clockwise drift in overview
+      // 3. Calm clockwise drift in overview (5 concentric rings: Tennis, All Day, Running 3/2/1)
       const orbitFactor = 1 - smoothstep(0, 0.45, s.zoom);
       if (!s.reducedMotion && orbitFactor > 0.001) {
-        SOCK_CATEGORIES.forEach((cat, i) => {
-          const hoverSlow = s.hoveredCatIdx === i ? 0.25 : 1;
-          const speed = RING_ORBIT_SPEEDS[cat.ringIndex] || 0.015;
-          s.ringAngles[i] += speed * hoverSlow * orbitFactor * dt;
-        });
+        for (let r = 0; r < SOCK_RING_COUNT; r += 1) {
+          const hoverSlow = s.hoveredCatIdx === ringCatIdx[r] ? 0.25 : 1;
+          const speed = RING_ORBIT_SPEEDS[r] || 0.014;
+          s.ringAngles[r] += speed * hoverSlow * orbitFactor * dt;
+        }
       }
 
       // 4. Arc carousel easing
@@ -571,7 +609,30 @@ export const SocksTab: React.FC<SocksTabProps> = ({ onReturnToCrate }) => {
       window.removeEventListener('resize', onResize);
       mq.removeEventListener('change', onMq);
     };
-  }, [applySceneFrame]);
+  }, [applySceneFrame, ringCatIdx]);
+
+  // Automatically enter the 5-ring concentric screensaver after 60s of inactivity
+  useEffect(() => {
+    let lastInput = performance.now();
+    const onInput = () => {
+      lastInput = performance.now();
+    };
+    const opts = { capture: true, passive: true } as const;
+    window.addEventListener('pointerdown', onInput, opts);
+    window.addEventListener('wheel', onInput, opts);
+    window.addEventListener('keydown', onInput, opts);
+    const timer = window.setInterval(() => {
+      if (simRef.current.mode === 'arc' && performance.now() - lastInput >= IDLE_MS) {
+        exitToOverview(true);
+      }
+    }, 1000);
+    return () => {
+      window.clearInterval(timer);
+      window.removeEventListener('pointerdown', onInput, opts);
+      window.removeEventListener('wheel', onInput, opts);
+      window.removeEventListener('keydown', onInput, opts);
+    };
+  }, [exitToOverview]);
 
   // Keyboard navigation
   useEffect(() => {
@@ -804,10 +865,11 @@ export const SocksTab: React.FC<SocksTabProps> = ({ onReturnToCrate }) => {
 
   const sortedRingsForHit = useMemo(
     () =>
-      SOCK_CATEGORIES.map((cat, catIdx) => ({ cat, catIdx })).sort(
-        (a, b) => b.cat.ringIndex - a.cat.ringIndex
-      ),
-    []
+      Array.from({ length: SOCK_RING_COUNT }, (_, ringIdx) => ({
+        ringIdx,
+        catIdx: ringCatIdx[ringIdx],
+      })).sort((a, b) => b.ringIdx - a.ringIdx),
+    [ringCatIdx]
   );
 
   return (
@@ -820,13 +882,13 @@ export const SocksTab: React.FC<SocksTabProps> = ({ onReturnToCrate }) => {
       onPointerUp={onStagePointerUp}
       onPointerCancel={onStagePointerUp}
     >
-      {/* Invisible concentric ring hit targets for overview mode */}
+      {/* Invisible concentric ring hit targets for overview/screensaver mode */}
       <svg className="pointer-events-none absolute inset-0 h-full w-full" style={{ zIndex: 2 }} aria-hidden="true">
-        {sortedRingsForHit.map(({ catIdx }) => (
+        {sortedRingsForHit.map(({ ringIdx, catIdx }) => (
           <circle
-            key={catIdx}
+            key={ringIdx}
             ref={(el) => {
-              hitCircleRefs.current[catIdx] = el;
+              hitCircleRefs.current[ringIdx] = el;
             }}
             fill="none"
             stroke="transparent"
@@ -841,7 +903,7 @@ export const SocksTab: React.FC<SocksTabProps> = ({ onReturnToCrate }) => {
               if (simRef.current.mode !== 'overview') return;
               e.stopPropagation();
               unlockTick();
-              enterCategory(catIdx, pickClosestQuarterProduct(catIdx));
+              enterCategory(catIdx, pickClosestQuarterProduct(ringIdx));
             }}
           />
         ))}
