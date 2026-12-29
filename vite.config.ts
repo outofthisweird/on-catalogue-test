@@ -29,7 +29,32 @@ export default defineConfig({
         clientsClaim: true,
         cleanupOutdatedCaches: true,
         globPatterns: ['**/*.{js,css,html,ico,png,jpg,jpeg,svg,webp,woff2}'],
+        // Keep blocking install precache lightweight (~32MB instead of 128MB) so Safari/iPadOS
+        // updates reliably; 4320x3072 pinch-zoom masters & detail cutouts are cached on demand below.
+        globIgnores: [
+          'assets/cutouts/**',
+          'assets/all-day/**',
+          'assets/train/**',
+          'assets/running/**',
+          'assets/tennis/**',
+          'assets/outdoor/**',
+          'assets/folders/**',
+        ],
         maximumFileSizeToCacheInBytes: 5 * 1024 * 1024,
+        runtimeCaching: [
+          {
+            urlPattern: /\/assets\/(?:cutouts|all-day|train|running|tennis|outdoor)\//,
+            handler: 'CacheFirst',
+            options: {
+              cacheName: 'on-hi-res-assets',
+              cacheableResponse: { statuses: [0, 200] },
+              expiration: {
+                maxEntries: 200,
+                maxAgeSeconds: 60 * 60 * 24 * 30,
+              },
+            },
+          },
+        ],
       },
     }),
   ],

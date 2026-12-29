@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { DEFAULT_PARAMS, DESIGN_H, DESIGN_W } from '../crate/crateLayout';
 import { playPop, playTick, unlockTick } from '../crate/tickSound';
+import { registerServiceWorker } from '../lib/registerServiceWorker';
 import {
   SOCK_CATEGORIES,
   SOCK_RING_COUNT,
@@ -216,6 +217,9 @@ export const SocksTab: React.FC<SocksTabProps> = ({ onReturnToCrate }) => {
     dialWheelC: null as number | null,
     dialWheelTimer: 0,
     arcWheelTimer: 0,
+    needsRender: true,
+    lastSvgVw: 0,
+    lastSvgVh: 0,
     reducedMotion: window.matchMedia('(prefers-reduced-motion: reduce)').matches,
   });
 
@@ -226,6 +230,7 @@ export const SocksTab: React.FC<SocksTabProps> = ({ onReturnToCrate }) => {
     lastX: number;
     lastT: number;
     moved: boolean;
+    captured: boolean;
     onBackdrop: boolean;
   } | null>(null);
 
@@ -238,7 +243,7 @@ export const SocksTab: React.FC<SocksTabProps> = ({ onReturnToCrate }) => {
     samples: { t: number; c: number }[];
   } | null>(null);
 
-  const dragSuppressClickRef = useRef(false);
+  const dragSuppressUntilRef = useRef(0);
 
   // Sync every arc-hero copy of a product so duplicated 2-item arc slots (e.g. Tennis A-B-A) stay consistent
   const setPrimaryProductImage = useCallback(
@@ -304,6 +309,7 @@ export const SocksTab: React.FC<SocksTabProps> = ({ onReturnToCrate }) => {
       s.arcTarget = focusProdIdx;
       s.arcVelocity = 0;
       s.snappedProdIdx = focusProdIdx;
+      s.needsRender = true;
 
       if (!fromDial) {
         const delta = shortestLoopDelta(catIdx, s.dialTarget, CAT_COUNT);
@@ -329,6 +335,7 @@ export const SocksTab: React.FC<SocksTabProps> = ({ onReturnToCrate }) => {
       s.mode = 'overview';
       s.zoomTarget = 0;
       s.arcVelocity = 0;
+      s.needsRender = true;
       setMode('overview');
       setFlippedVariantIdx(-1);
       if (!silent) playTick(false);
@@ -445,16 +452,54 @@ export const SocksTab: React.FC<SocksTabProps> = ({ onReturnToCrate }) => {
     const centerSockPx = Math.min(350, vh * 0.41, vw * 0.52);
     const centerScale = centerSockPx / 240;
 
-    const hitBand = Math.max(58, quarterSpan * 0.20);
-    for (let r = 0; r < SOCK_RING_COUNT; r += 1) {
-      const hit = hitCircleRefs.current[r];
-      if (!hit) continue;
-      const baseR = quarterSpan * RING_RADIUS_FRACS[r];
-      hit.setAttribute('cx', stageCx.toFixed(1));
-      hit.setAttribute('cy', stageCy.toFixed(1));
-      hit.setAttribute('r', baseR.toFixed(1));
-      hit.setAttribute('stroke-width', hitBand.toFixed(1));
+    // Only touch SVG hit-ring attributes when the viewport dimensions actually change
+    if (vw !== s.lastSvgVw || vh !== s.lastSvgVh) {
+      s.lastSvgVw = vw;
+      s.lastSvgVh = vh;
+      const hitBand = Math.max(58, quarterSpan * 0.20);
+      for (let r = 0; r < SOCK_RING_COUNT; r += 1) {
+        const hit = hitCircleRefs.current[r];
+        if (!hit) continue;
+        const baseR = quarterSpan * RING_RADIUS_FRACS[r];
+        hit.setAttribute('cx', stageCx.toFixed(1));
+        hit.setAttribute('cy', stageCy.toFixed(1));
+        hit.setAttribute('r', baseR.toFixed(1));
+        hit.setAttribute('stroke-width', hitBand.toFixed(1));
+      }
     }
+
+    // Cull off-screen & invisible sprites with visibility: hidden so Safari/iPadOS WebKit
+    // never allocates GPU backing stores for ~60-80 unseen 900x900 sock PNGs.
+    const cullPad = 260;
+    const paintSprite = (
+      el: HTMLButtonElement,
+      x: number,
+      y: number,
+      rotDeg: number,
+      sc: number,
+      op: number,
+      zIdx: number,
+      tabIdx: number
+    ) => {
+      const hidden =
+        op < 0.01 || x < -cullPad || x > vw + cullPad || y < -cullPad || y > vh + cullPad;
+      if (hidden) {
+        if (el.style.visibility !== 'hidden') el.style.visibility = 'hidden';
+        if (el.style.pointerEvents !== 'none') el.style.pointerEvents = 'none';
+        if (el.tabIndex !== -1) el.tabIndex = -1;
+        return;
+      }
+      if (el.style.visibility !== '') el.style.visibility = '';
+      const transform = `translate3d(${x.toFixed(1)}px, ${y.toFixed(1)}px, 0) rotate(${rotDeg.toFixed(2)}deg) scale(${sc.toFixed(4)})`;
+      if (el.style.transform !== transform) el.style.transform = transform;
+      const opStr = op.toFixed(3);
+      if (el.style.opacity !== opStr) el.style.opacity = opStr;
+      const zStr = String(zIdx);
+      if (el.style.zIndex !== zStr) el.style.zIndex = zStr;
+      const pe = op < 0.05 ? 'none' : 'auto';
+      if (el.style.pointerEvents !== pe) el.style.pointerEvents = pe;
+      if (el.tabIndex !== tabIdx) el.tabIndex = tabIdx;
+    };
 
     for (let i = 0; i < sprites.length; i += 1) {
       const el = sockBtnRefs.current[i];
@@ -477,11 +522,16 @@ export const SocksTab: React.FC<SocksTabProps> = ({ onReturnToCrate }) => {
         const sc = ovScale * lerp(1, isInner ? 0.55 : 1.35, zEase);
         const op = (1 - smoothstep(0.0, 0.42, z)) * ovHoverOpacity;
 
-        el.style.transform = `translate3d(${x.toFixed(1)}px, ${y.toFixed(1)}px, 0) rotate(${radialRotDeg.toFixed(2)}deg) scale(${sc.toFixed(4)})`;
-        el.style.opacity = op.toFixed(3);
-        el.style.zIndex = String(5 + sp.ringIndex);
-        el.style.pointerEvents = op < 0.05 ? 'none' : 'auto';
-        el.tabIndex = s.mode === 'overview' && !sp.isArcOnly ? 0 : -1;
+        paintSprite(
+          el,
+          x,
+          y,
+          radialRotDeg,
+          sc,
+          op,
+          5 + sp.ringIndex,
+          s.mode === 'overview' && !sp.isArcOnly ? 0 : -1
+        );
         continue;
       }
 
@@ -513,11 +563,16 @@ export const SocksTab: React.FC<SocksTabProps> = ({ onReturnToCrate }) => {
         const rot = lerpAngleDeg(radialRotDeg, arcRotDeg, zEase);
         const op = (1 - smoothstep(0.0, 0.42, z)) * ovHoverOpacity;
 
-        el.style.transform = `translate3d(${x.toFixed(1)}px, ${y.toFixed(1)}px, 0) rotate(${rot.toFixed(2)}deg) scale(${sc.toFixed(4)})`;
-        el.style.opacity = op.toFixed(3);
-        el.style.zIndex = String(Math.round(18 - absD * 3));
-        el.style.pointerEvents = op < 0.05 ? 'none' : 'auto';
-        el.tabIndex = s.mode === 'overview' ? 0 : -1;
+        paintSprite(
+          el,
+          x,
+          y,
+          rot,
+          sc,
+          op,
+          Math.round(18 - absD * 3),
+          s.mode === 'overview' ? 0 : -1
+        );
         continue;
       }
 
@@ -541,11 +596,7 @@ export const SocksTab: React.FC<SocksTabProps> = ({ onReturnToCrate }) => {
       const rot = lerpAngleDeg(radialRotDeg, arcRotDeg, zEase);
       const op = lerp(ovHoverOpacity, arcOpacity, zEase);
 
-      el.style.transform = `translate3d(${x.toFixed(1)}px, ${y.toFixed(1)}px, 0) rotate(${rot.toFixed(2)}deg) scale(${sc.toFixed(4)})`;
-      el.style.opacity = op.toFixed(3);
-      el.style.zIndex = String(Math.round(30 - absD * 5));
-      el.style.pointerEvents = op < 0.05 ? 'none' : 'auto';
-      el.tabIndex = op < 0.15 ? -1 : 0;
+      paintSprite(el, x, y, rot, sc, op, Math.round(30 - absD * 5), op < 0.15 ? -1 : 0);
     }
   }, [catMinRing, renderDial, sprites]);
 
@@ -554,11 +605,18 @@ export const SocksTab: React.FC<SocksTabProps> = ({ onReturnToCrate }) => {
     applySceneFrame();
   }, [applySceneFrame]);
 
+  // Ensure direct #socks visits in Safari also register & update the Service Worker
+  useEffect(() => {
+    const timer = window.setTimeout(() => registerServiceWorker(), 1500);
+    return () => window.clearTimeout(timer);
+  }, []);
+
   // Main animation loop (zoom morph, calm overview drift, arc easing, dial easing + notch ticks)
   useEffect(() => {
     const onResize = () => {
       const next = readUnit();
       unitRef.current = next;
+      simRef.current.needsRender = true;
       setUnit(next);
     };
     window.addEventListener('resize', onResize);
@@ -566,6 +624,7 @@ export const SocksTab: React.FC<SocksTabProps> = ({ onReturnToCrate }) => {
     const mq = window.matchMedia('(prefers-reduced-motion: reduce)');
     const onMq = (e: MediaQueryListEvent) => {
       simRef.current.reducedMotion = e.matches;
+      simRef.current.needsRender = true;
     };
     mq.addEventListener('change', onMq);
 
@@ -576,18 +635,29 @@ export const SocksTab: React.FC<SocksTabProps> = ({ onReturnToCrate }) => {
       const dt = Math.min(0.05, Math.max(0.001, (ts - prevTs) / 1000));
       prevTs = ts;
       const s = simRef.current;
+      let dirty = s.needsRender;
+      s.needsRender = false;
 
       // 1. Zoom interpolation
-      const zoomRate = s.reducedMotion ? 22 : 8.2;
-      s.zoom += (s.zoomTarget - s.zoom) * (1 - Math.exp(-zoomRate * dt));
-      if (Math.abs(s.zoom - s.zoomTarget) < 0.0008) s.zoom = s.zoomTarget;
+      const prevZoom = s.zoom;
+      if (s.zoom !== s.zoomTarget) {
+        const zoomRate = s.reducedMotion ? 22 : 8.2;
+        s.zoom += (s.zoomTarget - s.zoom) * (1 - Math.exp(-zoomRate * dt));
+        if (Math.abs(s.zoom - s.zoomTarget) < 0.0008) s.zoom = s.zoomTarget;
+        if (s.zoom !== prevZoom) dirty = true;
+      }
 
       // 2. Smooth overview hover dimming
       const hasOverviewHover = s.mode === 'overview' && s.hoveredCatIdx !== -1;
       const hoverAlpha = 1 - Math.exp(-12 * dt);
       for (let i = 0; i < CAT_COUNT; i += 1) {
         const targetOp = hasOverviewHover && s.hoveredCatIdx !== i ? 0.28 : 1;
-        s.catHoverOpacity[i] += (targetOp - s.catHoverOpacity[i]) * hoverAlpha;
+        const diff = targetOp - s.catHoverOpacity[i];
+        if (Math.abs(diff) > 0.001) {
+          s.catHoverOpacity[i] += diff * hoverAlpha;
+          if (Math.abs(targetOp - s.catHoverOpacity[i]) < 0.001) s.catHoverOpacity[i] = targetOp;
+          dirty = true;
+        }
       }
 
       // 3. Calm clockwise drift in overview (5 concentric rings: Tennis, All Day, Running 3/2/1)
@@ -598,21 +668,29 @@ export const SocksTab: React.FC<SocksTabProps> = ({ onReturnToCrate }) => {
           const speed = RING_ORBIT_SPEEDS[r] || 0.014;
           s.ringAngles[r] += speed * hoverSlow * orbitFactor * dt;
         }
+        dirty = true;
       }
 
       // 4. Arc carousel easing
-      if (!s.arcDragging) {
+      if (s.arcDragging) {
+        dirty = true;
+      } else if (s.arcPos !== s.arcTarget) {
         const arcRate = s.reducedMotion ? 24 : 11.5;
         s.arcPos += (s.arcTarget - s.arcPos) * (1 - Math.exp(-arcRate * dt));
         if (Math.abs(s.arcPos - s.arcTarget) < 0.0005) s.arcPos = s.arcTarget;
+        dirty = true;
       }
 
       // 5. Category dial easing & detent notch tick (exact CrateApp feel)
       if (s.dialGesture) {
-        s.dialShown = s.dialTarget;
-      } else {
+        if (s.dialShown !== s.dialTarget) {
+          s.dialShown = s.dialTarget;
+          dirty = true;
+        }
+      } else if (s.dialShown !== s.dialTarget) {
         s.dialShown += (s.dialTarget - s.dialShown) * (1 - Math.exp(-dt / DIAL_EASE_S));
         if (Math.abs(s.dialTarget - s.dialShown) < 0.0005) s.dialShown = s.dialTarget;
+        dirty = true;
       }
       const notch = Math.round(s.dialShown);
       if (wrap(notch, CAT_COUNT) !== wrap(s.dialNotch, CAT_COUNT)) {
@@ -620,7 +698,7 @@ export const SocksTab: React.FC<SocksTabProps> = ({ onReturnToCrate }) => {
       }
       s.dialNotch = notch;
 
-      applySceneFrame();
+      if (dirty) applySceneFrame();
       rafId = requestAnimationFrame(frame);
     };
 
@@ -746,6 +824,7 @@ export const SocksTab: React.FC<SocksTabProps> = ({ onReturnToCrate }) => {
       lastX: e.clientX,
       lastT: performance.now(),
       moved: false,
+      captured: false,
       onBackdrop: !target.closest('[data-sock-node]'),
     };
     if (simRef.current.mode === 'arc') {
@@ -757,8 +836,16 @@ export const SocksTab: React.FC<SocksTabProps> = ({ onReturnToCrate }) => {
   const onStagePointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
     const g = dragRef.current;
     if (!g || g.id !== e.pointerId) return;
-    if (Math.hypot(e.clientX - g.downX, e.clientY - g.downY) > TAP_SLOP) {
+    if (!g.moved && Math.hypot(e.clientX - g.downX, e.clientY - g.downY) > TAP_SLOP) {
       g.moved = true;
+      if (!g.captured) {
+        try {
+          e.currentTarget.setPointerCapture(e.pointerId);
+          g.captured = true;
+        } catch {
+          // ignore if pointer is no longer active
+        }
+      }
     }
     const s = simRef.current;
     if (s.mode === 'arc') {
@@ -783,6 +870,9 @@ export const SocksTab: React.FC<SocksTabProps> = ({ onReturnToCrate }) => {
     const g = dragRef.current;
     if (!g || g.id !== e.pointerId) return;
     dragRef.current = null;
+    if (g.captured && e.currentTarget.hasPointerCapture(e.pointerId)) {
+      e.currentTarget.releasePointerCapture(e.pointerId);
+    }
     const s = simRef.current;
     if (s.mode === 'arc') {
       s.arcDragging = false;
@@ -791,7 +881,8 @@ export const SocksTab: React.FC<SocksTabProps> = ({ onReturnToCrate }) => {
         return;
       }
       if (g.moved) {
-        dragSuppressClickRef.current = true;
+        // Guard against Safari synthetic click arriving slightly after pointerup
+        dragSuppressUntilRef.current = performance.now() + 260;
         const cat = SOCK_CATEGORIES[s.activeCatIdx];
         if (cat.products.length > 1) {
           const momentum = Math.max(-1.6, Math.min(1.6, s.arcVelocity * 0.16));
@@ -799,9 +890,6 @@ export const SocksTab: React.FC<SocksTabProps> = ({ onReturnToCrate }) => {
           s.arcVelocity = 0;
           updateSnappedProduct(s.arcTarget, true);
         }
-        window.setTimeout(() => {
-          dragSuppressClickRef.current = false;
-        }, 0);
       }
     }
   };
@@ -896,7 +984,7 @@ export const SocksTab: React.FC<SocksTabProps> = ({ onReturnToCrate }) => {
   return (
     <div
       ref={stageRef}
-      className="relative h-full w-full overflow-hidden bg-white select-none"
+      className="fixed inset-0 overflow-clip bg-white select-none"
       style={{ touchAction: 'none', cursor: mode === 'arc' ? 'grab' : 'default' }}
       onPointerDown={onStagePointerDown}
       onPointerMove={onStagePointerMove}
@@ -948,8 +1036,10 @@ export const SocksTab: React.FC<SocksTabProps> = ({ onReturnToCrate }) => {
               marginLeft: -120,
               marginTop: -120,
               opacity: 0,
+              visibility: 'hidden',
               pointerEvents: 'none',
               cursor: 'pointer',
+              WebkitTapHighlightColor: 'transparent',
             }}
             onPointerEnter={() => {
               if (simRef.current.mode === 'overview') simRef.current.hoveredCatIdx = sp.catIdx;
@@ -962,7 +1052,7 @@ export const SocksTab: React.FC<SocksTabProps> = ({ onReturnToCrate }) => {
             onClick={(e) => {
               e.stopPropagation();
               unlockTick();
-              if (dragSuppressClickRef.current) return;
+              if (performance.now() < dragSuppressUntilRef.current) return;
               const s = simRef.current;
               if (s.mode === 'overview') {
                 enterCategory(sp.catIdx, sp.prodIdx);

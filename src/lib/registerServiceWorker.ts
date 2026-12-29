@@ -13,11 +13,22 @@ export function registerServiceWorker() {
     reloading = true;
     window.location.reload();
   });
+  // `updateViaCache: 'none'` prevents Safari from holding GitHub Pages' 10-minute HTTP cache
+  // on sw.js when checking for fresh deploys.
   navigator.serviceWorker
-    .register(`${import.meta.env.BASE_URL}sw.js`, { scope: import.meta.env.BASE_URL })
+    .register(`${import.meta.env.BASE_URL}sw.js`, {
+      scope: import.meta.env.BASE_URL,
+      updateViaCache: 'none',
+    })
     .then((reg) => {
+      const checkUpdate = () => reg.update().catch(() => {});
+      checkUpdate();
+      // Check when the user returns to the Safari tab or unlocks the store iPad
+      document.addEventListener('visibilitychange', () => {
+        if (document.visibilityState === 'visible') checkUpdate();
+      });
       // The store iPad can stay open for days: look for a new deploy every 30 minutes
-      window.setInterval(() => reg.update().catch(() => {}), 30 * 60_000);
+      window.setInterval(checkUpdate, 30 * 60_000);
     })
     .catch(() => {});
 }
